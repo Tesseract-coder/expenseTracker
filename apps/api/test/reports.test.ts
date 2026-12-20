@@ -7,6 +7,7 @@ import {
   healthScoreResponseSchema,
   recurringListResponseSchema,
   summaryResponseSchema,
+  toIstDate,
   trendsResponseSchema,
   whenResponseSchema,
   whereResponseSchema,
@@ -313,12 +314,28 @@ describe('settings and health', () => {
   });
 });
 
+/**
+ * Day `day` of the month `offset` months from the latest 12th on or before today (IST).
+ * Recurring statuses depend on today, so fixed dates would turn the series "stopped" over time.
+ */
+function monthDay(offset: number, day: number): string {
+  const [y, m, d] = toIstDate().split('-').map(Number) as [number, number, number];
+  const base = y * 12 + (m - 1) - (d >= 12 ? 0 : 1) + offset;
+  return `${Math.floor(base / 12)}-${String((base % 12) + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 describe('recurring payments', () => {
   it('detects subscriptions, survives refresh with dismissals, and goes stale on new data', async () => {
-    for (const d of ['2026-06-12', '2026-07-12', '2026-08-12', '2026-09-12', '2026-10-12'])
-      await txn(d, 649, 'out', 'entertainment', { counterpartyName: 'Netflix' });
-    for (const d of ['2026-06-03', '2026-08-19', '2026-10-01'])
-      await txn(d, 300, 'out', 'restaurants', { counterpartyName: 'Random Cafe' });
+    for (const offset of [-4, -3, -2, -1, 0])
+      await txn(monthDay(offset, 12), 649, 'out', 'entertainment', { counterpartyName: 'Netflix' });
+    for (const [offset, day] of [
+      [-4, 3],
+      [-2, 19],
+      [0, 1],
+    ] as const)
+      await txn(monthDay(offset, day), 300, 'out', 'restaurants', {
+        counterpartyName: 'Random Cafe',
+      });
 
     const list = recurringListResponseSchema.parse((await getJson('/api/recurring')).body);
     expect(list.series).toHaveLength(1);
@@ -326,7 +343,7 @@ describe('recurring payments', () => {
       counterparty: { name: 'Netflix' },
       cadence: 'monthly',
       typicalAmountPaise: 649 * R,
-      nextExpectedDate: '2026-11-12',
+      nextExpectedDate: monthDay(1, 12),
       categoryId: ids.entertainment,
       dismissed: false,
     });
@@ -337,7 +354,7 @@ describe('recurring payments', () => {
     expect(dismissed.body.monthlyTotalPaise).toBe(0);
 
     // A price rise arrives: the cache goes stale and rebuilds, keeping the dismissal.
-    await txn('2026-11-12', 799, 'out', 'entertainment', { counterpartyName: 'Netflix' });
+    await txn(monthDay(1, 12), 799, 'out', 'entertainment', { counterpartyName: 'Netflix' });
     const after = (await getJson('/api/recurring')).body.series[0];
     expect(after).toMatchObject({
       status: 'price_changed',
