@@ -156,6 +156,10 @@ test.describe('categorization', () => {
     await page.goto('/transactions');
     await page.getByLabel('Search transactions').fill(`Vendor ${id}`);
     const row = page.getByRole('button', { name: new RegExp(`Vendor ${id}.*43\\.21`, 'i') });
+    // The swipe below uses coordinates, so the list must have settled first: on an empty DB the
+    // row is visible *before* the debounced search applies, then jumps when the list narrows.
+    await expect(page).toHaveURL(/[?&]q=/);
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(2);
     await expect(row).toBeVisible();
 
     const box = (await row.boundingBox())!;
