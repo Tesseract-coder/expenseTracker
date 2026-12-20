@@ -2,7 +2,7 @@
 
 Status: **Approved (Phase 0)** · Last updated: 2026-11-01
 
-Kharcha is a single-user, mobile-first PWA for tracking personal expenses and cash flow across Indian bank accounts, credit cards, cash and wallets. It runs entirely on Cloudflare: one Worker, D1, R2, and optionally Queues and Workers AI.
+Kharcha is a single-user, mobile-first PWA for tracking personal expenses and cash flow across Indian bank accounts, credit cards, cash and wallets. It runs entirely on Cloudflare: one Worker, D1, and optionally Queues and Workers AI.
 
 ---
 
@@ -16,7 +16,7 @@ Kharcha is a single-user, mobile-first PWA for tracking personal expenses and ca
                  │  injects                 ├─ /api/*  ── accessAuth ─ zod ─ routes ─ services│
                  │  Cf-Access-Jwt-Assertion │              │                    │             │
                  │                          │              ▼                    ▼             │
-                 │                          │         D1 (SQLite)         R2 (statements)     │
+                 │                          │         D1 (SQLite)                             │
                  │                          ├─ queue() consumer ◄── Queues (optional)         │
                  │                          ├─ email() handler  ◄── Email Routing (Phase 5)   │
                  │                          └─ scheduled() (recurring detection, cleanup)     │
@@ -103,7 +103,7 @@ Errors map to `{ error: { code, message } }` with stable codes. Logs contain req
    - **transfer pairs** against other accounts' unpaired rows, plus single-leg card-payment and self-transfer hints
    - **reconciliation** of the statement's closing balance against the projected balance
 
-   The full preview is stored as `preview.json` in R2 and the import becomes `previewed`. Re-previewing (e.g. after adjusting columns) reuses the import row.
+   The full preview is stored in D1 (`import_previews`, JSON chunks of ≤ 800 KB so a 3,000-row preview stays under D1's 2 MB row limit) and the import becomes `previewed`. Commit deletes it in the same batch; the daily job drops previews abandoned for 7 days. Re-previewing (e.g. after adjusting columns) reuses the import row.
 
 6. **`POST /api/imports/:id/commit`** `{includeNearDuplicates, acceptTransfers, categoryOverrides}`: an atomic claim (`status previewed → committing`, checking `changes = 1`) prevents double commits. Then a **single `DB.batch`** runs:
    - `INSERT OR IGNORE … SELECT … FROM json_each(?)` in chunks of 500 rows (one bound JSON parameter each)
@@ -189,7 +189,7 @@ ID lists are passed to SQL as one JSON parameter (`in (select value from json_ea
 
 Alerts reuse the statement pipeline instead of a second write path, so dedup, transfers, categorization, history and revert behave the same.
 
-- **SMS paste** (`/import/sms`): `parseAlerts` (`packages/shared/src/alerts`) runs **in the browser**. It splits the paste into messages and skips OTPs, collect requests, reminders, failed payments and offers. For each message it extracts amount, direction, date, masked digits, bank, channel, ref and payee. Narrations are rebuilt in bank-statement shape (`UPI/DR/<ref>/<payee>/<vpa>`, `POS <merchant>`, `ATM WDL`, `NEFT CR-…`), so the normalizer, learned labels and rules work unchanged. `matchAlertAccount` picks the account by last 3–4 digits, narrowed by bank and card hint, and returns null when ambiguous; the user fixes those rows. `POST /api/alerts/preview` creates one `imports` row per account (source `sms`, no R2 file) and runs `previewImport`; commit loops `commitImport`. Abandoned SMS previews are hidden from import history.
+- **SMS paste** (`/import/sms`): `parseAlerts` (`packages/shared/src/alerts`) runs **in the browser**. It splits the paste into messages and skips OTPs, collect requests, reminders, failed payments and offers. For each message it extracts amount, direction, date, masked digits, bank, channel, ref and payee. Narrations are rebuilt in bank-statement shape (`UPI/DR/<ref>/<payee>/<vpa>`, `POS <merchant>`, `ATM WDL`, `NEFT CR-…`), so the normalizer, learned labels and rules work unchanged. `matchAlertAccount` picks the account by last 3–4 digits, narrowed by bank and card hint, and returns null when ambiguous; the user fixes those rows. `POST /api/alerts/preview` creates one `imports` row per account (source `sms`) and runs `previewImport`; commit loops `commitImport`. Abandoned SMS previews are hidden from import history.
 - **E-mail alerts** (optional, `email` handler in `src/index.ts` → `src/email.ts`): only envelope senders in `ALERT_SENDERS`, ≤ 256 KB. `postal-mime` parses the MIME; `emailToText` strips HTML, forward headers and quotes; the same parser and matcher run in the Worker. The owner is the first `ALLOWED_EMAILS` user. Unmatched alerts are dropped and counted. Rows are inserted as `status = needs_review`, `source = email`.
 - **Statement after an alert:** near-duplicate matching treats alert rows as having no narration and is **exclusive** (each existing row absorbs at most one incoming row). When a statement row matches an `sms`/`email` row, commit **enriches** that row (bank narration, ref, balance, channel, VPA) and confirms it instead of inserting (`ENRICH_ALERTS_SQL`, counted as `alertsConfirmed`).
 - **Needs review** rows count in totals and balances immediately. They're listed under Transactions → Needs review and confirmed in bulk or by saving one.
@@ -208,11 +208,10 @@ Alerts reuse the statement pipeline instead of a second write path, so dedup, tr
   - Lines that hold only text, right under a transaction row, are wrapped cells and are joined in the layout step. When most wrapped cells break at the same character count, that column is joined without spaces (mid-word wraps), except after a fragment that ended short.
   - Without any header, columns come from x-ranges that no amount-bearing line covers.
   - The result is a normal `Grid`, so profile detection, the wizard, `parseGrid`, dedup and categorization are unchanged.
-  - The upload keeps the original, still-encrypted PDF in R2. The server checks the `%PDF-` magic bytes and stores a content type derived from the extension.
 - **Backup** is generic over the Drizzle schema (`services/backup.ts#tableMeta`): column lists and foreign keys come from `getTableConfig`.
   - Export pages by `rowid`, filters by `user_id` (`transaction_tags` through its transaction), and strips `user_id` and the `restore_state` setting.
   - The file holds 13 tables in reference order (`BACKUP_TABLES`).
-  - Not included: `audit_log`, `recurring_series` (cache), `users` and R2 files.
+  - Not included: `audit_log`, `recurring_series` (cache), `users` and `import_previews`.
 - **Restore** never runs as one big request (Free-plan CPU):
   1. `start` deletes everything the user owns in one batch, children first (categories are deleted in two steps because `parent_id` is RESTRICT). It keeps the `category_seed_version` setting, so a request on another isolate can't re-seed categories mid-restore. It stores `restore_state {id, startedAt, counts}`.
   2. `chunk` inserts with `INSERT … SELECT json_extract(...) FROM json_each(?2)`:
@@ -261,17 +260,17 @@ All reports read the **`v_ledger`** view (`migrations/0003_v_ledger.sql`, DATA_M
 
 ## 6. Environments
 
-| Env           | Worker name       | D1                                   | R2                           | Access                                                                         | Notes                                                                                                                               |
-| ------------- | ----------------- | ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `dev` (local) | —                 | local (Miniflare, `.wrangler/state`) | local                        | `AUTH_MODE=dev` bypass                                                         | `pnpm dev` runs Vite with a proxy to `wrangler dev`                                                                                 |
-| `preview`     | `kharcha-preview` | `kharcha-preview`                    | `kharcha-statements-preview` | Access app on `kharcha-preview.kunalnevrekar.workers.dev` (+ its preview URLs) | PR builds upload **versions** of this Worker. Each PR gets a preview URL alias (`pr-123-kharcha-preview...`). See §9.2.             |
-| `production`  | `kharcha`         | `kharcha-prod`                       | `kharcha-statements`         | Access app on `kharcha.kunalnevrekar.workers.dev`                              | workers.dev only for now; custom domain can be added later as a route without code changes. Version preview URLs disabled for prod. |
+| Env           | Worker name       | D1                                   | Access                                                                         | Notes                                                                                                                               |
+| ------------- | ----------------- | ------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `dev` (local) | —                 | local (Miniflare, `.wrangler/state`) | `AUTH_MODE=dev` bypass                                                         | `pnpm dev` runs Vite with a proxy to `wrangler dev`                                                                                 |
+| `preview`     | `kharcha-preview` | `kharcha-preview`                    | Access app on `kharcha-preview.kunalnevrekar.workers.dev` (+ its preview URLs) | PR builds upload **versions** of this Worker. Each PR gets a preview URL alias (`pr-123-kharcha-preview...`). See §9.2.             |
+| `production`  | `kharcha`         | `kharcha-prod`                       | Access app on `kharcha.kunalnevrekar.workers.dev`                              | workers.dev only for now; custom domain can be added later as a route without code changes. Version preview URLs disabled for prod. |
 
 ## 7. Security
 
 - Access JWT is verified on every `/api/*` request. `/api/health` returns only `{status, version}`, but it's still behind Access. CI smoke tests use an **Access service token** (`CF-Access-Client-Id/Secret`).
 - Security headers: Worker middleware for API responses; a `_headers` file in `apps/web/public` for static assets, because static assets bypass the Worker. Strict CSP: `default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'` (Recharts/shadcn inline styles); `connect-src 'self'`; `frame-ancestors 'none'`. Plus HSTS, `nosniff`, `Referrer-Policy: no-referrer` and a `Permissions-Policy`.
-- R2 bucket is private. Downloads stream through the Worker after the auth check, as attachments with a content type derived from the file extension.
+- No object storage: statement files never leave the browser, and import previews live in D1 (§9.48).
 - CSRF: `middleware/sameOrigin.ts` refuses POST/PUT/PATCH/DELETE whose `Sec-Fetch-Site` isn't same-origin/none or whose `Origin` host differs. The API also accepts the Access cookie, and multipart uploads are "simple" cross-site requests. JSON endpoints were already protected by the content-type check. Full review: `docs/SECURITY.md`.
 - Rate limiting uses the **Workers Rate Limiting binding** on upload/bulk/export routes.
 - Every owned table has a `user_id`, and every repository function takes `userId` as its first argument. A test asserts that no query in repositories lacks a `user_id` predicate.
@@ -347,3 +346,4 @@ All reports read the **`v_ledger`** view (`migrations/0003_v_ledger.sql`, DATA_M
 45. **Excel import: IDFC FIRST uses `bank = 'other'`.** Adding `idfc` to `BANKS` would change the `accounts.bank` CHECK, which in SQLite means rebuilding `accounts`; not worth it for a label. The profile (`idfc_savings_v1`) is found by its headers plus a `signature` (`IDFB0` / "IDFC FIRST" above the header), because Axis uses the same column names. An account hint of `other` gives no detection bonus, so other `other`-bank statements aren't forced onto IDFC.
 46. **Import creates the account (2026-12-20).** Asked for: "read the file, and create the account only if it doesn't exist". Accounts are matched on the last 4 digits printed on the statement (the full number is never stored); a hand-made account with no last 4 is reused when it is the only one of that bank and kind. Creation happens in the browser through the normal `POST /api/accounts`, just before the import starts, so an abandoned preview can leave a new empty account (archive or delete it under Accounts). No new API.
 47. **Excel import: stable payees for monthly/yearly narrations.** `SAL FOR <MON> <YY>` normalizes to payee `Salary`, and dividend credits (`… DIV25 26`, `TCSFINDIV123…`, `… FINAL DIVIDEND 25 26`) are cut at the dividend marker, so one correction per company keeps working every year. The engine adds the word `dividend` for such narrations so the existing dictionary entry matches. Rows imported earlier keep their old payees (normalization is not re-run on existing rows); merge them under Payees if needed.
+48. **No R2 (2026-12-20).** R2 needs a payment method on the account even on the free tier, and after §9.44 it only held short-lived preview payloads. Previews now go to the D1 table `import_previews` (chunked JSON, deleted on commit, pruned after 7 days), and the R2 binding is gone. Files stored by older versions are no longer downloadable: the "Original" link and `GET /api/imports/:id/file` are removed, and `imports.r2_key` stays as an unused column.

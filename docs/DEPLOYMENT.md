@@ -5,7 +5,6 @@ Targets: `kharcha-preview.kunalnevrekar.workers.dev` (preview) and `kharcha.kuna
 ## 1. Prerequisites
 
 - Node 22+ (`nvm use`) and pnpm via `corepack enable`. Then run `pnpm install`.
-- Cloudflare dashboard → **R2** → enable R2. The Free tier includes 10 GB, but R2 needs a payment method on file before first use.
 - Zero Trust → pick a **team name** (gives `<team>.cloudflareaccess.com`). Under Settings → Authentication, enable **One-time PIN** and/or **Google**.
 
 ## 2. Create resources (one time)
@@ -49,14 +48,13 @@ Zero Trust → Access → **Service Auth → Create service token** (`kharcha-ci
 
 **API token** (My Profile → API Tokens → Create custom token). Permissions:
 
-| Scope   | Permission               | Why                                    |
-| ------- | ------------------------ | -------------------------------------- |
-| Account | Workers Scripts: Edit    | deploy / versions upload, secrets      |
-| Account | D1: Edit                 | `d1 migrations apply --remote`         |
-| Account | Workers R2 Storage: Edit | R2 bucket binding validation on deploy |
-| Account | Queues: Edit             | only if Queues are enabled             |
-| Account | Account Settings: Read   | wrangler account lookup                |
-| User    | User Details: Read       | wrangler `whoami` during deploy        |
+| Scope   | Permission             | Why                               |
+| ------- | ---------------------- | --------------------------------- |
+| Account | Workers Scripts: Edit  | deploy / versions upload, secrets |
+| Account | D1: Edit               | `d1 migrations apply --remote`    |
+| Account | Queues: Edit           | only if Queues are enabled        |
+| Account | Account Settings: Read | wrangler account lookup           |
+| User    | User Details: Read     | wrangler `whoami` during deploy   |
 
 Account resources: limit to your account only. Zone resources: none.
 
@@ -83,9 +81,9 @@ Both deploy workflows use concurrency groups, so deploys never overlap.
 - **Rate limiting:** `UPLOAD_LIMITER` uses the Workers Rate Limiting binding, counted per user and scope (`upload`, `import`, `bulk`). Each env has its own `namespace_id` (1001/1002/1003) in `wrangler.toml`; these are arbitrary per-account identifiers, so change them if they collide with your other Workers. Preview and production allow 30/min per scope. The local dev config allows 1,000/min because all Playwright tests share one dev user. Chunked jobs (re-run categorization, apply rule) count once per run.
 - **Categorization jobs:** re-runs and "apply rule to past" process 250 transactions per request (each well inside the 10 ms CPU limit), and the app loops until done. A 10,000-transaction history takes about 40 short requests.
 - **Statement size:** imports are capped at 3,000 rows and 5 MB. On the Free plan's 10 ms CPU limit, files over roughly 800 rows can fail with Cloudflare's CPU-limit error (ARCHITECTURE §4.2), so import monthly or quarterly statements.
-- **R2:** original statements and short-lived `preview.json` files live under `u/{userId}/imports/…`. Both stay private and are only served through the authenticated API.
+- **Storage:** no R2. Statement files never leave the browser; import previews sit in D1 (`import_previews`) until commit.
 
-- **Cron:** production runs one daily trigger (`30 20 * * *` UTC = 02:00 IST) to refresh recurring payments and prune undo history older than 180 days. Preview has no trigger, to stay inside Free's 5 triggers per account. Locally: `pnpm --filter @kharcha/api exec wrangler dev --test-scheduled`, then `curl "http://localhost:8787/__scheduled?cron=30+20+*+*+*"`.
+- **Cron:** production runs one daily trigger (`30 20 * * *` UTC = 02:00 IST) to refresh recurring payments and prune undo history older than 180 days and import previews older than 7 days. Preview has no trigger, to stay inside Free's 5 triggers per account. Locally: `pnpm --filter @kharcha/api exec wrangler dev --test-scheduled`, then `curl "http://localhost:8787/__scheduled?cron=30+20+*+*+*"`.
 
 ## 8. Migrations and rollback
 
@@ -116,4 +114,4 @@ Local auth uses the dev bypass (`AUTH_MODE=dev`, localhost only) as `dev@kharcha
 
 ## 12. Backups (Phase 6)
 
-More → Backup & restore downloads `kharcha-backup-YYYY-MM-DD.json` (every table you own; see DATA_MODEL §7). Restore replaces all data. Back up first, and if a restore is interrupted, restore the same file again. Original statement files stay in R2 and aren't part of the file. For a server-side copy as well, `wrangler d1 export kharcha-prod --remote --output kharcha.sql` dumps the whole database (all users, schema included).
+More → Backup & restore downloads `kharcha-backup-YYYY-MM-DD.json` (every table you own; see DATA_MODEL §7). Restore replaces all data. Back up first, and if a restore is interrupted, restore the same file again. For a server-side copy as well, `wrangler d1 export kharcha-prod --remote --output kharcha.sql` dumps the whole database (all users, schema included).

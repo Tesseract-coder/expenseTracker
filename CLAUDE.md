@@ -1,6 +1,6 @@
 # CLAUDE.md — Kharcha
 
-Single-user personal finance PWA on Cloudflare (Workers + Static Assets, D1, R2). Read `docs/ARCHITECTURE.md`, `docs/DATA_MODEL.md`, `docs/DEPLOYMENT.md` and `docs/SECURITY.md` before non-trivial changes, and keep them updated.
+Single-user personal finance PWA on Cloudflare (Workers + Static Assets, D1). Read `docs/ARCHITECTURE.md`, `docs/DATA_MODEL.md`, `docs/DEPLOYMENT.md` and `docs/SECURITY.md` before non-trivial changes, and keep them updated.
 
 ## Working agreement
 

@@ -1,6 +1,6 @@
 # Kharcha
 
-Personal expense and cash-flow tracker: a mobile-first PWA on Cloudflare Workers, D1 and R2.
+Personal expense and cash-flow tracker: a mobile-first PWA on Cloudflare Workers and D1.
 
 ```bash
 nvm use && corepack enable && pnpm install

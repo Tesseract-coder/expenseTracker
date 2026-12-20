@@ -48,7 +48,8 @@ const badRequest = (code: string, message: string) => new ApiException(400, code
 /** Rows per bulk INSERT statement. One JSON parameter per statement keeps D1 bound params at a handful. */
 const INSERT_CHUNK = 500;
 
-const r2Base = (userId: string, importId: string) => `u/${userId}/imports/${importId}`;
+/** Max characters of preview JSON per `import_previews` row (D1 caps a row at 2 MB). */
+export const PREVIEW_CHUNK_CHARS = 800_000;
 
 /** Normalized fields and engine result kept server-side between preview and commit. */
 interface StoredRowExtra {
@@ -72,6 +73,63 @@ interface StoredPreview {
   rows: (PreviewRow & StoredRowExtra)[];
 }
 
+/**
+ * Statements that replace an import's stored preview: chunk 0 is the header, then rows packed into
+ * JSON arrays of at most PREVIEW_CHUNK_CHARS characters each.
+ */
+function savePreviewStatements(
+  d1: D1Database,
+  userId: string,
+  importId: string,
+  preview: StoredPreview,
+): D1PreparedStatement[] {
+  const { rows, ...header } = preview;
+  const chunks: string[] = [JSON.stringify(header)];
+  let parts: string[] = [];
+  let size = 2;
+  for (const row of rows) {
+    const json = JSON.stringify(row);
+    if (parts.length > 0 && size + json.length + 1 > PREVIEW_CHUNK_CHARS) {
+      chunks.push(`[${parts.join(',')}]`);
+      parts = [];
+      size = 2;
+    }
+    parts.push(json);
+    size += json.length + 1;
+  }
+  if (parts.length > 0) chunks.push(`[${parts.join(',')}]`);
+  const now = Date.now();
+  return [
+    d1
+      .prepare('delete from import_previews where user_id = ?1 and import_id = ?2')
+      .bind(userId, importId),
+    ...chunks.map((data, chunk) =>
+      d1
+        .prepare(
+          'insert into import_previews (import_id, user_id, chunk, data, created_at) values (?1, ?2, ?3, ?4, ?5)',
+        )
+        .bind(importId, userId, chunk, data, now),
+    ),
+  ];
+}
+
+async function loadPreview(
+  d1: D1Database,
+  userId: string,
+  importId: string,
+): Promise<StoredPreview | null> {
+  const { results } = await d1
+    .prepare(
+      'select data from import_previews where user_id = ?1 and import_id = ?2 order by chunk',
+    )
+    .bind(userId, importId)
+    .all<{ data: string }>();
+  const [head, ...rest] = results;
+  if (!head) return null;
+  const header = JSON.parse(head.data) as Omit<StoredPreview, 'rows'>;
+  return { ...header, rows: rest.flatMap((c) => JSON.parse(c.data) as StoredPreview['rows']) };
+}
+
 function toDto(r: ImportRow): ImportDto {
   return {
     id: r.id,
@@ -79,7 +137,6 @@ function toDto(r: ImportRow): ImportDto {
     source: r.source,
     fileName: r.fileName,
     fileSize: r.fileSize,
-    hasFile: r.r2Key !== null,
     parserProfileId: r.parserProfileId,
     status: r.status,
     rowsParsed: r.rowsParsed,
@@ -449,9 +506,7 @@ export async function previewImport(
     cashAccountId: cashAccount?.id ?? null,
     rows: previewRows,
   };
-  await env.STATEMENTS.put(`${r2Base(userId, importId)}/preview.json`, JSON.stringify(stored), {
-    httpMetadata: { contentType: 'application/json' },
-  });
+  await env.DB.batch(savePreviewStatements(env.DB, userId, importId, stored));
   await db
     .update(imports)
     .set({
@@ -573,9 +628,8 @@ export async function commitImport(
   }
 
   try {
-    const obj = await env.STATEMENTS.get(`${r2Base(userId, importId)}/preview.json`);
-    if (!obj) throw conflict('preview_missing', 'Preview expired; upload the statement again');
-    const preview = (await obj.json()) as StoredPreview;
+    const preview = await loadPreview(env.DB, userId, importId);
+    if (!preview) throw conflict('preview_missing', 'Preview expired; upload the statement again');
     if (preview.version !== 2) {
       throw conflict('preview_missing', 'This preview is out of date; preview the statement again');
     }
@@ -798,6 +852,13 @@ export async function commitImport(
       stmts.push(env.DB.prepare(INSERT_LEARNED_FROM_PREVIEW_SQL).bind(userId, now, json));
     }
     stmts.push(...hitStatements(env.DB, userId, applied));
+    // The preview has served its purpose once the rows are in.
+    stmts.push(
+      env.DB.prepare('delete from import_previews where user_id = ?1 and import_id = ?2').bind(
+        userId,
+        importId,
+      ),
+    );
     const results = stmts.length ? await env.DB.batch(stmts) : [];
     const inserted = results
       .slice(insertStart, insertEnd)
@@ -853,7 +914,7 @@ const INSERT_LEARNED_FROM_PREVIEW_SQL = `insert into learned_labels
     where l.user_id = ?1 and l.counterparty_id = ${PICK_CP}
       and l.direction = json_extract(p.value, '$.direction') and l.account_id is null)`;
 
-// ---------------------------------------------------------------------------- revert & file
+// ---------------------------------------------------------------------------- revert
 
 /** Deletes every transaction from a committed import; transfer counterparts revert to Uncategorized. */
 export async function revertImport(
@@ -900,12 +961,4 @@ export async function revertImport(
     ),
   ]);
   return Number(count?.n ?? 0);
-}
-
-export async function getImportFile(db: Db, env: Env, userId: string, importId: string) {
-  const imp = await getImportRow(db, userId, importId);
-  if (!imp.r2Key) throw notFound('No file stored for this import');
-  const obj = await env.STATEMENTS.get(imp.r2Key);
-  if (!obj) throw notFound('Stored file not found');
-  return { obj, fileName: imp.fileName ?? 'statement' };
 }

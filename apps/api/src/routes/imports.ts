@@ -11,7 +11,6 @@ import { zv } from '../lib/validate';
 import { rateLimit } from '../middleware/rateLimit';
 import {
   commitImport,
-  getImportFile,
   listImports,
   previewImport,
   revertImport,
@@ -50,23 +49,7 @@ export const importRoutes = new Hono<AppEnv>()
     c.json({
       deleted: await revertImport(getDb(c.env.DB), c.env, c.get('user').id, c.req.param('id')),
     }),
-  )
-  .get('/:id/file', async (c) => {
-    const { obj, fileName } = await getImportFile(
-      getDb(c.env.DB),
-      c.env,
-      c.get('user').id,
-      c.req.param('id'),
-    );
-    return new Response(obj.body, {
-      headers: {
-        'content-type': obj.httpMetadata?.contentType ?? 'application/octet-stream',
-        'content-disposition': `attachment; filename="${fileName.replace(/[^\w.\- ]/g, '_')}"`,
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      },
-    });
-  });
+  );
 
 export const parserProfileRoutes = new Hono<AppEnv>()
   .get('/', async (c) =>

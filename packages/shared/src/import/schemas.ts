@@ -152,8 +152,6 @@ export const importDtoSchema = z.object({
   source: z.enum(['file', 'sms', 'email']).default('file'),
   fileName: z.string().nullable(),
   fileSize: z.number().int().nullable(),
-  /** Only imports made before files stopped being stored have an original to download. */
-  hasFile: z.boolean().default(false),
   parserProfileId: z.string().nullable(),
   status: z.enum(['uploaded', 'previewed', 'committing', 'committed', 'failed', 'reverted']),
   rowsParsed: z.number().int(),

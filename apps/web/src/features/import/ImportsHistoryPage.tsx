@@ -1,4 +1,4 @@
-import { Download, FileUp, Undo2 } from 'lucide-react';
+import { FileUp, Undo2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -82,15 +82,6 @@ export function ImportsHistoryPage() {
                     >
                       View
                     </Link>
-                  )}
-                  {i.hasFile && (
-                    <a
-                      href={`/api/imports/${i.id}/file`}
-                      className="inline-flex min-h-11 items-center gap-1 text-sm text-primary"
-                      download
-                    >
-                      <Download aria-hidden className="size-4" /> Original
-                    </a>
                   )}
                   {i.status === 'committed' && (
                     <button

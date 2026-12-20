@@ -1,6 +1,6 @@
 name: Deploy preview
 
-# Uploads a new *version* of the separate `kharcha-preview` Worker (own D1/R2) and comments the
+# Uploads a new *version* of the separate `kharcha-preview` Worker (own D1) and comments the
 # per-PR preview URL. Never touches production bindings. See docs/DEPLOYMENT.md.
 on:
   pull_request:

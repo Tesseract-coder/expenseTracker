@@ -32,20 +32,8 @@ ensure_d1() {
   printf '%s' "$id"
 }
 
-ensure_r2() {
-  local name=$1
-  if "${WRANGLER[@]}" r2 bucket info "$name" >/dev/null 2>&1; then
-    log "R2 bucket $name already exists"
-  else
-    log "Creating private R2 bucket $name"
-    "${WRANGLER[@]}" r2 bucket create "$name" --location apac
-  fi
-}
-
 PREVIEW_D1=$(ensure_d1 kharcha-preview)
 PROD_D1=$(ensure_d1 kharcha-prod)
-ensure_r2 kharcha-statements-preview
-ensure_r2 kharcha-statements
 
 if $WITH_QUEUES; then
   for q in kharcha-jobs-preview kharcha-jobs; do

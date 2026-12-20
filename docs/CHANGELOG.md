@@ -1,5 +1,9 @@
 # Changelog
 
+## No R2 (2026-12-20)
+
+- **Runs without R2**, so the account needs no payment method. Import previews are stored in D1 (`import_previews`, migration `0006`) in chunks under D1's row limit, deleted on commit, and pruned by the daily job after 7 days. The R2 binding, `GET /api/imports/:id/file` and the "Original" link in import history are gone.
+
 ## Excel statement import (2026-12-20)
 
 - **No account setup needed.** Import defaults to "Detect from the statement": the account number printed on the statement picks the matching account (same last 4 digits), or the app adds one — named from the bank and last 4 digits, with the opening balance worked out from the first row's running balance (`describeStatementAccount`, `matchStatementAccount`). Picking an account by hand still works.

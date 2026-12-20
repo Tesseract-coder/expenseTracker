@@ -142,8 +142,7 @@ export async function backupStatus(d1: D1Database, userId: string) {
 
 /**
  * Deletes everything the user owns (children first) and marks a restore as in progress, in one
- * atomic batch. Undo history and caches go too; R2 statement files are kept (imports restored
- * with the same ids find them again).
+ * atomic batch. Undo history, caches and pending import previews go too.
  */
 export async function startRestore(
   d1: D1Database,
@@ -160,6 +159,7 @@ export async function startRestore(
     'transactions',
     'learned_labels',
     'rules',
+    'import_previews',
     'imports',
     'tags',
     'counterparties',

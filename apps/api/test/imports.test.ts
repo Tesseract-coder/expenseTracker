@@ -5,6 +5,8 @@ import { getDb } from '../src/db/client';
 import { users } from '../src/db/schema';
 import { clearUserCache } from '../src/services/users';
 import { createApp } from '../src/app';
+import { runDailyJobs } from '../src/jobs/daily';
+import { PREVIEW_CHUNK_CHARS } from '../src/services/imports';
 import {
   categoryIdBySlug,
   devEnv,
@@ -45,32 +47,14 @@ describe('upload', () => {
       id: res.body.importId,
       fileName: 'Statement Oct.xlsx',
       status: 'uploaded',
-      hasFile: false,
     });
-    expect((await env.STATEMENTS.list({ prefix: 'u/' })).objects).toEqual([]);
+    // There is no stored original to download.
     const file = await createApp().request(
       `http://localhost/api/imports/${res.body.importId}/file`,
       {},
       devEnv(),
     );
     expect(file.status).toBe(404);
-  });
-
-  it('still serves originals stored by older versions', async () => {
-    const res = await upload(hdfc, 'oct.csv', 'hello,world\n');
-    const key = `u/legacy/${res.body.importId}.csv`;
-    await env.STATEMENTS.put(key, 'hello,world\n', { httpMetadata: { contentType: 'text/csv' } });
-    await env.DB.prepare('update imports set r2_key = ? where id = ?')
-      .bind(key, res.body.importId)
-      .run();
-    expect((await getJson('/api/imports')).body.imports[0].hasFile).toBe(true);
-    const file = await createApp().request(
-      `http://localhost/api/imports/${res.body.importId}/file`,
-      {},
-      devEnv(),
-    );
-    expect(file.headers.get('content-disposition')).toBe('attachment; filename="oct.csv"');
-    expect(await file.text()).toBe('hello,world\n');
   });
 
   it.each([
@@ -225,6 +209,68 @@ describe('preview + commit', () => {
       code: 'validation_error',
       message: 'No transactions found in this file',
     });
+  });
+});
+
+describe('preview storage (D1)', () => {
+  const chunks = async (importId: string) =>
+    (
+      await env.DB.prepare(
+        'select chunk, length(data) as size from import_previews where import_id = ? order by chunk',
+      )
+        .bind(importId)
+        .all<{ chunk: number; size: number }>()
+    ).results;
+
+  it('splits a large preview into chunks under the row limit, commits it, then deletes it', async () => {
+    // 1,500 rows with long narrations ≈ 1.2 MB of preview JSON: more than one chunk.
+    const rows = Array.from({ length: 1500 }, (_, i) => ({
+      ...hdfcSavings[0],
+      txnDate: `2026-10-${String((i % 28) + 1).padStart(2, '0')}`,
+      narration: `NEFT CR-SBIN0001234-PAYER NUMBER ${i} ${'LONG REMARK '.repeat(30)}`.slice(0, 500),
+      refNo: `REF${i}`,
+      sourceRow: i + 2,
+    }));
+    const up = await upload(hdfc, 'big.csv', 'big-file');
+    const id = up.body.importId as string;
+    expect((await postJson(`/api/imports/${id}/preview`, previewBody(rows))).status).toBe(200);
+    const stored = await chunks(id);
+    expect(stored.length).toBeGreaterThan(2); // header + ≥ 2 row chunks
+    expect(Math.max(...stored.map((c) => c.size))).toBeLessThanOrEqual(PREVIEW_CHUNK_CHARS);
+
+    // Re-previewing replaces, never appends.
+    await postJson(`/api/imports/${id}/preview`, previewBody(rows.slice(0, 10)));
+    expect(await chunks(id)).toHaveLength(2);
+
+    const commit = await postJson(`/api/imports/${id}/commit`, {});
+    expect(commit.body.inserted).toBe(10);
+    expect(await chunks(id)).toEqual([]);
+  });
+
+  it('the daily job drops previews abandoned for over 7 days', async () => {
+    const up = await upload(hdfc, 'old.csv', 'old');
+    const fresh = await upload(hdfc, 'new.csv', 'new');
+    await postJson(`/api/imports/${up.body.importId}/preview`, previewBody(hdfcSavings));
+    await postJson(`/api/imports/${fresh.body.importId}/preview`, previewBody(hdfcSavings));
+    await env.DB.prepare('update import_previews set created_at = ?1 where import_id = ?2')
+      .bind(Date.now() - 8 * 24 * 60 * 60 * 1000, up.body.importId)
+      .run();
+    expect((await runDailyJobs(env)).prunedPreviews).toBe(2); // header + rows of the old one
+    expect(await chunks(up.body.importId)).toEqual([]);
+    expect(await chunks(fresh.body.importId)).toHaveLength(2);
+  });
+
+  it('refuses to commit when the preview is gone', async () => {
+    const up = await upload(hdfc, 'gone.csv', 'gone');
+    const id = up.body.importId as string;
+    await postJson(`/api/imports/${id}/preview`, previewBody(hdfcSavings));
+    await env.DB.prepare('delete from import_previews where import_id = ?').bind(id).run();
+    const res = await postJson(`/api/imports/${id}/commit`, {});
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('preview_missing');
+    // The import is committable again once re-previewed.
+    await postJson(`/api/imports/${id}/preview`, previewBody(hdfcSavings));
+    expect((await postJson(`/api/imports/${id}/commit`, {})).status).toBe(200);
   });
 });
 

@@ -23,7 +23,7 @@ Status: **Approved (Phase 0)** · Last updated: 2026-11-01 · Engine: Cloudflare
 users ─┬─< accounts ─┬─< transactions >─┬── categories (self-ref parent_id)
        │             │       │  │  │    ├── counterparties
        │             │       │  │  │    ├── rules / learned_labels (provenance)
-       │             │       │  │  │    └── imports ──< (file in R2)
+       │             │       │  │  │    └── imports ──< import_previews (until commit)
        │             │       │  │  └─< transaction_splits >── categories
        │             │       │  └─< transaction_tags >── tags
        │             │       └── transfer_group_id (pairs self-transfers / CC payments)
@@ -198,22 +198,34 @@ Unique: `(user_id, counterparty_id, IFNULL(direction,'*'), IFNULL(account_id,'*'
 
 ### imports
 
-| col                                                                     | type                                      | notes                                                                |
-| ----------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
-| id, user_id                                                             | TEXT                                      |                                                                      |
-| account_id                                                              | TEXT FK accounts                          |                                                                      |
-| source                                                                  | TEXT                                      | `file\|sms\|email`                                                   |
-| r2_key                                                                  | TEXT NULL                                 | only imports before 2026-12-20 have one (files are no longer stored) |
-| file_name                                                               | TEXT, file_sha256 TEXT, file_size INTEGER |                                                                      |
-| parser_profile_id                                                       | TEXT NULL                                 | built-in key or user profile id                                      |
-| status                                                                  | TEXT CHECK                                | `uploaded\|previewed\|committing\|committed\|failed\|reverted`       |
-| rows_parsed, rows_new, rows_duplicate, rows_near_duplicate, rows_failed | INTEGER                                   |                                                                      |
-| statement_from, statement_to                                            | TEXT NULL                                 |                                                                      |
-| statement_closing_balance_paise                                         | INTEGER NULL                              | for reconciliation                                                   |
-| error                                                                   | TEXT NULL                                 | sanitized message, no row content                                    |
-| created_at, committed_at                                                | INTEGER                                   |                                                                      |
+| col                                                                     | type                                      | notes                                                               |
+| ----------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------- |
+| id, user_id                                                             | TEXT                                      |                                                                     |
+| account_id                                                              | TEXT FK accounts                          |                                                                     |
+| source                                                                  | TEXT                                      | `file\|sms\|email`                                                  |
+| r2_key                                                                  | TEXT NULL                                 | unused (set only by imports before 2026-12-20; no file storage now) |
+| file_name                                                               | TEXT, file_sha256 TEXT, file_size INTEGER |                                                                     |
+| parser_profile_id                                                       | TEXT NULL                                 | built-in key or user profile id                                     |
+| status                                                                  | TEXT CHECK                                | `uploaded\|previewed\|committing\|committed\|failed\|reverted`      |
+| rows_parsed, rows_new, rows_duplicate, rows_near_duplicate, rows_failed | INTEGER                                   |                                                                     |
+| statement_from, statement_to                                            | TEXT NULL                                 |                                                                     |
+| statement_closing_balance_paise                                         | INTEGER NULL                              | for reconciliation                                                  |
+| error                                                                   | TEXT NULL                                 | sanitized message, no row content                                   |
+| created_at, committed_at                                                | INTEGER                                   |                                                                     |
 
-"Revert import" deletes its transactions (with audit), keeping any stored file. SMS-paste imports (`source = sms`) have no R2 file; each alert e-mail creates a committed `email` import per matched account.
+### import_previews
+
+| col        | type                      | notes                                                       |
+| ---------- | ------------------------- | ----------------------------------------------------------- |
+| import_id  | TEXT FK imports (cascade) | PK with `chunk`                                             |
+| user_id    | TEXT                      | indexed                                                     |
+| chunk      | INTEGER                   | 0 = header (account ids, version); 1… = JSON arrays of rows |
+| data       | TEXT                      | ≤ 800,000 chars per row (D1 caps a row at 2 MB)             |
+| created_at | INTEGER                   | the daily job deletes previews older than 7 days            |
+
+Written by preview (replacing any earlier chunks), deleted by commit in the same batch. Not in backups.
+
+"Revert import" deletes its transactions (with audit). SMS-paste imports (`source = sms`) have no file; each alert e-mail creates a committed `email` import per matched account.
 
 ### parser_profiles
 
@@ -306,7 +318,7 @@ fingerprint = 'f1' + murmur3_x86_128_hex(
 
 - Tables, in restore order: `parser_profiles, accounts, categories, counterparties, rules, learned_labels, imports, tags, transactions, transaction_splits, transaction_tags, budgets, settings`.
 - `user_id` is never included, and neither is the `restore_state` setting.
-- Not included: `users`, `audit_log`, `recurring_series` (rebuilt) and R2 files.
+- Not included: `users`, `audit_log`, `recurring_series` (rebuilt) and `import_previews`.
 - Column lists come from the Drizzle schema, so new columns are backed up automatically. A **new table** must be added to `BACKUP_TABLES` (and to `BACKUP_SELF_LINKS` if it references itself; a test checks this against the schema). Bump `BACKUP_VERSION` only for breaking changes; restores reject other versions.
 
 ## 8. Migration policy
@@ -327,4 +339,5 @@ fingerprint = 'f1' + murmur3_x86_128_hex(
 - 2026-11-01 (Phase 1): every user gets a seeded **Cash** account on first login. Manual transactions have `channel = NULL`, `source = 'manual'`, `categorized_by = 'manual'` (or `'none'` → Uncategorized). Balances count only transactions dated on/after `opening_balance_date`. Category merge drops source budgets that collide with a target budget for the same month. Recategorizations write `audit_log` rows (`recategorize`); deletes write full snapshots (`delete_txn`) for undo.
 - 2026-11-02 (Phase 5): migration `0004` adds `transactions.ai_confidence`. Pasted SMS rows have `source = 'sms'`, `status = 'confirmed'`; e-mail alert rows `source = 'email'`, `status = 'needs_review'`. A later statement row that near-duplicates an alert row overwrites its narration, ref, balance, channel and VPA and confirms it (fingerprint and id are kept). AI-applied categories use `categorized_by = 'ai'`, reason `ai:suggested`, audit action `ai_categorize`.
 - 2026-12-20 (Excel import): no schema change. New file imports store no statement file (`r2_key = null`, `file_sha256` from the browser); the import DTO gains `hasFile`. Preview picks are saved with `categorized_by = 'manual'` and upsert `learned_labels` (direction-scoped, `account_id = null`). IDFC FIRST accounts use `bank = 'other'`.
+- 2026-12-20 (no R2): migration `0006` adds `import_previews`, which replaces R2 `preview.json`. `imports.r2_key` is no longer read; the import DTO drops `hasFile`.
 - 2026-11-06 (Phase 6): migration `0005` creates `transactions_user_date_created_idx (user_id, txn_date, created_at, id)` and then drops `transactions_user_date_idx`, which the new index covers. Imports accept `.pdf` (`imports.file_name` / R2 key keep the extension). Backup/restore (§7) uses no new tables; its in-progress marker is the `restore_state` setting.

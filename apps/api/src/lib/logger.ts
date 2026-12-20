@@ -14,6 +14,7 @@ export interface LogFields {
   users?: number;
   series?: number;
   prunedAudit?: number;
+  prunedPreviews?: number;
   /** Alert ingestion / AI counters. */
   alerts?: number;
   inserted?: number;

@@ -224,6 +224,27 @@ export const imports = sqliteTable(
   ],
 );
 
+/**
+ * An import's preview between preview and commit (rows, statuses, proposals), as JSON chunks so a
+ * 3,000-row preview stays under D1's 2 MB row limit. Chunk 0 holds the header. Deleted on commit.
+ */
+export const importPreviews = sqliteTable(
+  'import_previews',
+  {
+    importId: text('import_id')
+      .notNull()
+      .references(() => imports.id, { onDelete: 'cascade' }),
+    userId: userId(),
+    chunk: integer('chunk').notNull(),
+    data: text('data').notNull(),
+    createdAt: integer('created_at').notNull().$defaultFn(now),
+  },
+  (t) => [
+    primaryKey({ columns: [t.importId, t.chunk] }),
+    index('import_previews_user_idx').on(t.userId),
+  ],
+);
+
 export const transactions = sqliteTable(
   'transactions',
   {

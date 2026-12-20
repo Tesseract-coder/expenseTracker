@@ -32,9 +32,6 @@ database_name = "kharcha-dev"
 database_id = "00000000-0000-0000-0000-000000000000"   # local only
 migrations_dir = "../../migrations"
 
-[[r2_buckets]]
-binding = "STATEMENTS"
-bucket_name = "kharcha-statements-dev"
 
 
 # Local dev / E2E: generous, because every Playwright test shares one dev user and runs in parallel.
@@ -70,9 +67,6 @@ database_name = "kharcha-preview"
 database_id = "REPLACE_ME_PREVIEW_D1_ID"
 migrations_dir = "../../migrations"
 
-[[env.preview.r2_buckets]]
-binding = "STATEMENTS"
-bucket_name = "kharcha-statements-preview"
 
 
 [[env.preview.ratelimits]]
@@ -101,9 +95,6 @@ database_name = "kharcha-prod"
 database_id = "REPLACE_ME_PRODUCTION_D1_ID"
 migrations_dir = "../../migrations"
 
-[[env.production.r2_buckets]]
-binding = "STATEMENTS"
-bucket_name = "kharcha-statements"
 
 [[env.production.ratelimits]]
 name = "UPLOAD_LIMITER"
