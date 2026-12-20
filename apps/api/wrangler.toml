@@ -92,7 +92,7 @@ APP_VERSION = "production"
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "kharcha-prod"
-database_id = "REPLACE_ME_PRODUCTION_D1_ID"
+database_id = "b2748a0a-b7c1-4e6c-aa58-d79026b02352"
 migrations_dir = "../../migrations"
 
 
