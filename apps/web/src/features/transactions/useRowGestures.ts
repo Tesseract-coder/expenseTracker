@@ -20,6 +20,16 @@ export function useRowGestures({
   disabled?: boolean;
 }) {
   const [offset, setOffset] = useState(0);
+  /**
+   * The live drag offset. `pointerup` must read this, not `offset`: a quick flick can deliver
+   * several moves and the release before React re-renders, so the state seen by the handler
+   * would be stale and the swipe would be dropped.
+   */
+  const live = useRef(0);
+  const move = (value: number) => {
+    live.current = value;
+    setOffset(value);
+  };
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const mode = useRef<'idle' | 'swipe' | 'scroll'>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -34,7 +44,7 @@ export function useRowGestures({
     clearTimer();
     start.current = null;
     mode.current = 'idle';
-    setOffset(0);
+    move(0);
   };
 
   const handlers = disabled
@@ -71,12 +81,12 @@ export function useRowGestures({
               clearTimer();
             }
           }
-          if (mode.current === 'swipe') setOffset(Math.max(-SWIPE_MAX, Math.min(0, dx)));
+          if (mode.current === 'swipe') move(Math.max(-SWIPE_MAX, Math.min(0, dx)));
         },
         onPointerUp: () => {
           if (mode.current === 'swipe') {
             consumed.current = true;
-            if (offset <= -SWIPE_TRIGGER) onSwipe?.();
+            if (live.current <= -SWIPE_TRIGGER) onSwipe?.();
           }
           reset();
         },

@@ -2,6 +2,8 @@
 
 ## No R2 (2026-12-20)
 
+- **Fix: quick swipes on list rows were sometimes ignored.** The release handler read the drag offset from the last render, so on a slow device (or CI runner) a fast flick could look shorter than it was. It now reads a live ref (`useRowGestures`), with a test that dispatches the gesture without re-renders. This was the flaky `categorize.spec.ts` swipe E2E that kept CI red since November.
+
 - **Runs without R2**, so the account needs no payment method. Import previews are stored in D1 (`import_previews`, migration `0006`) in chunks under D1's row limit, deleted on commit, and pruned by the daily job after 7 days. The R2 binding, `GET /api/imports/:id/file` and the "Original" link in import history are gone.
 
 ## Excel statement import (2026-12-20)
