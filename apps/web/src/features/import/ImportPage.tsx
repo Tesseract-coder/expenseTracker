@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeftRight, CheckCircle2, FileUp, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, Upload } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
@@ -9,22 +9,27 @@ import {
   type ImportPreviewResponse,
   MAX_IMPORT_ROWS,
   PdfReadError,
+  type BankProfile,
+  describeStatementAccount,
+  matchStatementAccount,
+  uniqueAccountName,
   ROW_SKIP_REASON_LABEL,
   type SkippedRow,
   detectProfile,
   formatINR,
   guessGenericMapping,
   parseGrid,
+  toIstDate,
 } from '@kharcha/shared';
 import {
   useAccounts,
   useCommitImport,
   useParserProfiles,
   usePreviewImport,
+  useSaveAccount,
   useSaveParserProfile,
   useUploadStatement,
 } from '@/app/queries';
-import { EmptyState } from '@/components/EmptyState';
 import { Money } from '@/components/Money';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -46,12 +51,15 @@ type Step =
       grid: Grid;
       initial: ColumnMapping | null;
       importId: string | null;
+      /** The statement's account, or null when it will be created from the statement. */
+      account: AccountDto | null;
       note?: string;
     }
   | {
       kind: 'preview';
       file: File;
       grid: Grid;
+      account: AccountDto;
       mapping: ColumnMapping;
       importId: string;
       profileLabel: string;
@@ -70,7 +78,8 @@ type Step =
       categorized: number;
     };
 
-const LAST_IMPORT_ACCOUNT = 'kharcha.lastImportAccountId';
+/** Account picker value meaning "find or create the account from the statement". */
+const AUTO = '';
 
 export function ImportPage() {
   const accounts = useAccounts();
@@ -78,14 +87,52 @@ export function ImportPage() {
   const upload = useUploadStatement();
   const previewM = usePreviewImport();
   const saveProfile = useSaveParserProfile();
+  const saveAccount = useSaveAccount();
   const [step, setStep] = useState<Step>({ kind: 'select' });
-  const [accountId, setAccountId] = useState(() => localStorage.getItem(LAST_IMPORT_ACCOUNT) ?? '');
+  const [accountId, setAccountId] = useState(AUTO);
   const [busy, setBusy] = useState<string | null>(null);
   /** Why the last file couldn't be read (password-protected, damaged…), shown under the picker. */
   const [readError, setReadError] = useState<string | null>(null);
 
   const active = (accounts.data ?? []).filter((a) => a.active && a.type !== 'cash');
-  const account: AccountDto | undefined = active.find((a) => a.id === accountId) ?? active[0];
+  /** Explicitly chosen account; undefined = detect from the statement. */
+  const chosen: AccountDto | undefined = active.find((a) => a.id === accountId);
+
+  /**
+   * The statement's account: the given one, else a new one named and opened from the statement
+   * itself (bank, last 4 digits, balance before its first transaction).
+   */
+  async function ensureAccount(
+    grid: Grid,
+    mapping: ColumnMapping,
+    profile: Pick<BankProfile, 'bank' | 'accountType' | 'label'> | null,
+    existing: AccountDto | null,
+  ): Promise<AccountDto> {
+    if (existing) return existing;
+    const { rows } = parseGrid(grid, mapping);
+    const s = describeStatementAccount(grid, mapping.headerRow, profile, rows);
+    const all = (await accounts.refetch()).data ?? [];
+    const again = matchStatementAccount(
+      all.filter((a) => a.type !== 'cash'),
+      s,
+    );
+    if (again) return again;
+    const { account } = await saveAccount.mutateAsync({
+      body: {
+        name: uniqueAccountName(
+          s.name,
+          all.map((a) => a.name),
+        ),
+        type: s.type,
+        bank: s.bank,
+        last4: s.last4,
+        openingBalancePaise: s.openingBalancePaise,
+        openingBalanceDate: s.openingBalanceDate ?? toIstDate(),
+      },
+    });
+    toast.success(`Added account “${account.name}” from the statement`);
+    return account;
+  }
 
   async function runPreview(
     file: File,
@@ -94,8 +141,9 @@ export function ImportPage() {
     profileId: string,
     label: string,
     existingImportId: string | null,
+    target: AccountDto | null,
+    profile: Pick<BankProfile, 'bank' | 'accountType' | 'label'> | null,
   ) {
-    if (!account) return;
     const parsed = parseGrid(grid, mapping);
     if (parsed.rows.length === 0) {
       setStep({
@@ -104,6 +152,7 @@ export function ImportPage() {
         grid,
         initial: mapping,
         importId: existingImportId,
+        account: target,
         note: 'No transactions were found with these columns. Adjust the mapping.',
       });
       return;
@@ -116,6 +165,7 @@ export function ImportPage() {
     }
     setBusy('Checking for duplicates and transfers…');
     try {
+      const account = await ensureAccount(grid, mapping, profile, target);
       let importId = existingImportId;
       let duplicateOf: { fileName: string | null; committedAt: number | null } | null = null;
       if (!importId) {
@@ -138,6 +188,7 @@ export function ImportPage() {
         kind: 'preview',
         file,
         grid,
+        account,
         mapping,
         importId,
         profileLabel: label,
@@ -152,8 +203,6 @@ export function ImportPage() {
   }
 
   async function onFile(file: File, password?: string) {
-    if (!account) return;
-    localStorage.setItem(LAST_IMPORT_ACCOUNT, account.id);
     setReadError(null);
     setBusy('Reading statement…');
     try {
@@ -164,16 +213,44 @@ export function ImportPage() {
         accounts.refetch(),
         profiles.refetch(),
       ]);
-      const profileId =
-        accountsNow.data?.find((a) => a.id === account.id)?.parserProfileId ??
-        account.parserProfileId;
-      const saved = (profilesNow.data ?? profiles.data)?.find((p) => p.id === profileId);
+      const list = (accountsNow.data ?? []).filter((a) => a.active && a.type !== 'cash');
+      let target: AccountDto | null = chosen
+        ? (list.find((a) => a.id === chosen.id) ?? chosen)
+        : null;
+      let detected = detectProfile(
+        grid,
+        target ? { bank: target.bank, accountType: target.type } : {},
+      );
+      if (!target) {
+        // Which account is this? Read it from the statement (account number above the header).
+        const headerRow =
+          detected?.mapping.headerRow ??
+          guessGenericMapping(grid)?.mapping.headerRow ??
+          Math.min(grid.length, 60);
+        const rows = detected ? parseGrid(grid, detected.mapping).rows : [];
+        target = matchStatementAccount(
+          list,
+          describeStatementAccount(grid, headerRow, detected?.profile ?? null, rows),
+        );
+        if (target) detected = detectProfile(grid, { bank: target.bank, accountType: target.type });
+      }
+      const saved = target?.parserProfileId
+        ? (profilesNow.data ?? profiles.data)?.find((p) => p.id === target.parserProfileId)
+        : undefined;
       if (saved) {
         const r = parseGrid(grid, saved.mapping);
         if (r.rows.length > 0 && r.errors.length === 0)
-          return await runPreview(file, grid, saved.mapping, saved.id, saved.name, null);
+          return await runPreview(
+            file,
+            grid,
+            saved.mapping,
+            saved.id,
+            saved.name,
+            null,
+            target,
+            null,
+          );
       }
-      const detected = detectProfile(grid, { bank: account.bank, accountType: account.type });
       if (detected)
         return await runPreview(
           file,
@@ -182,6 +259,8 @@ export function ImportPage() {
           detected.profile.id,
           detected.profile.label,
           null,
+          target,
+          detected.profile,
         );
       setStep({
         kind: 'wizard',
@@ -189,6 +268,7 @@ export function ImportPage() {
         grid,
         initial: guessGenericMapping(grid)?.mapping ?? null,
         importId: null,
+        account: target,
         note: "We didn't recognise this format. Map the columns once and we'll remember it.",
       });
     } catch (err) {
@@ -210,15 +290,6 @@ export function ImportPage() {
   }
 
   if (accounts.isPending) return null;
-  if (active.length === 0) {
-    return (
-      <EmptyState icon={FileUp} title="Add a bank or card account first">
-        <Link to="/more/accounts" className="font-medium text-primary underline">
-          Go to Accounts
-        </Link>
-      </EmptyState>
-    );
-  }
 
   if (busy) {
     return (
@@ -259,13 +330,16 @@ export function ImportPage() {
         <MappingWizard
           grid={step.grid}
           initial={step.initial}
-          defaultProfileName={`${account?.name ?? 'Bank'} statement`}
+          defaultProfileName={`${step.account?.name ?? 'Bank'} statement`}
           onCancel={() => setStep({ kind: 'select' })}
           onConfirm={async ({ mapping, remember }) => {
             try {
               let profileId = 'custom';
               let label = 'Custom columns';
-              if (remember && account) {
+              let account = step.account;
+              if (remember) {
+                // A remembered mapping belongs to an account, so make sure it exists first.
+                account = await ensureAccount(step.grid, mapping, null, account);
                 const { profile } = await saveProfile.mutateAsync({
                   name: remember.name,
                   mapping,
@@ -274,7 +348,16 @@ export function ImportPage() {
                 profileId = profile.id;
                 label = profile.name;
               }
-              await runPreview(step.file, step.grid, mapping, profileId, label, step.importId);
+              await runPreview(
+                step.file,
+                step.grid,
+                mapping,
+                profileId,
+                label,
+                step.importId,
+                account,
+                null,
+              );
             } catch (err) {
               toast.error(errorMessage(err));
             }
@@ -288,7 +371,6 @@ export function ImportPage() {
     return (
       <PreviewStep
         step={step}
-        account={account}
         onAdjust={() =>
           setStep({
             kind: 'wizard',
@@ -296,6 +378,7 @@ export function ImportPage() {
             grid: step.grid,
             initial: step.mapping,
             importId: step.importId,
+            account: step.account,
           })
         }
         onDone={(r) => setStep({ kind: 'done', importId: step.importId, ...r })}
@@ -338,15 +421,17 @@ export function ImportPage() {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
-        Download a statement (CSV, XLS, XLSX or PDF) from net banking and import it. Duplicates are
-        skipped automatically.
+        Download a statement (CSV, XLS, XLSX or PDF) from net banking and import it. The account is
+        found from the account number on the statement, or added for you. Duplicates are skipped
+        automatically.
       </p>
       <Field label="Account" htmlFor="import-account">
         <Select
           id="import-account"
-          value={account?.id ?? ''}
+          value={chosen?.id ?? AUTO}
           onChange={(e) => setAccountId(e.target.value)}
         >
+          <option value={AUTO}>Detect from the statement</option>
           {active.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}
@@ -405,12 +490,10 @@ export function ImportPage() {
 
 function PreviewStep({
   step,
-  account,
   onAdjust,
   onDone,
 }: {
   step: Extract<Step, { kind: 'preview' }>;
-  account: AccountDto | undefined;
   onAdjust: () => void;
   onDone: (r: {
     inserted: number;
@@ -508,7 +591,7 @@ function PreviewStep({
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{step.file.name}</p>
           <p className="text-xs text-muted-foreground">
-            {step.profileLabel} → {account?.name}
+            {step.profileLabel} → {step.account.name}
           </p>
         </div>
         <Button variant="outline" onClick={onAdjust} className="shrink-0">

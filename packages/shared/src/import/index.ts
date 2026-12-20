@@ -7,3 +7,4 @@ export * from './transfers';
 export * from './schemas';
 export * from './pdfLayout';
 export * from './pdfRead';
+export * from './statementAccount';

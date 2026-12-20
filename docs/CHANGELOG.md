@@ -2,6 +2,8 @@
 
 ## Excel statement import (2026-12-20)
 
+- **No account setup needed.** Import defaults to "Detect from the statement": the account number printed on the statement picks the matching account (same last 4 digits), or the app adds one — named from the bank and last 4 digits, with the opening balance worked out from the first row's running balance (`describeStatementAccount`, `matchStatementAccount`). Picking an account by hand still works.
+
 - **Statement files stay on the device.** `POST /api/imports` takes `{accountId, fileName, fileSize, sha256}` (JSON) instead of the file; nothing is written to R2 for new imports. Import history shows "Original" only for older imports that have a stored file (`hasFile`).
 - **IDFC FIRST savings (.xlsx)**: new `idfc_savings_v1` profile, told apart from Axis (same column names) by a `signature` on the rows above the header. Fixture `fixtures/idfc/savings.xlsx` and a real BIFF8 `fixtures/hdfc/savings-legacy.xls` (both generated, made-up data) with golden files and a reconciliation test against each statement's own summary.
 - **Footer**: "End of the Statement" (IDFC wording) now ends parsing like "End of Statement".

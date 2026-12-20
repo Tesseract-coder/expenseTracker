@@ -35,15 +35,20 @@ const cat = (id: string, name: string, parentId: string | null, type = 'income')
 });
 const categories = [cat('income', 'Income', null), cat('freelance', 'Freelance', 'income')];
 
-// Made-up HDFC statement: two transactions, a separator and a summary footer.
-const CSV = [
-  'Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance',
-  '01/10/26,FT-A2AINT01 - 501000 - - 100000 - SAMPLE WORKS PVT LTD,0,01/10/26,,1500.00,11500.00',
-  '02/10/26,UPI-CHAI POINT-CHAIWALA@PAYTM-PYTM0123456-427512345600-UPI,0,02/10/26,40.00,,11460.00',
-  '********,****,****,****,****,****,****',
-  'STATEMENT SUMMARY :-,,,,,,',
-  'Opening Balance,Debits,Credits,Closing Bal,,,',
-].join('\n');
+// Made-up HDFC statement: account number, two transactions, a separator and a summary footer.
+const statement = (accountNo: string) =>
+  [
+    'HDFC BANK Ltd.,,,,,,',
+    `Account No :${accountNo},,,,,,`,
+    'Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance',
+    '01/10/26,FT-A2AINT01 - 501000 - - 100000 - SAMPLE WORKS PVT LTD,0,01/10/26,,1500.00,11500.00',
+    '02/10/26,UPI-CHAI POINT-CHAIWALA@PAYTM-PYTM0123456-427512345600-UPI,0,02/10/26,40.00,,11460.00',
+    '********,****,****,****,****,****,****',
+    'STATEMENT SUMMARY :-,,,,,,',
+    'Opening Balance,Debits,Credits,Closing Bal,,,',
+  ].join('\n');
+// Ends in 1234, like the existing account a1.
+const CSV = statement('50100000001234');
 
 function previewRow(i: number, over: Record<string, unknown>) {
   return {
@@ -92,9 +97,14 @@ function renderPage(responses: Record<string, unknown> = {}) {
       calls.push({ method, url, body });
       const key = `${method} ${url}`;
       if (key in responses) return Response.json(responses[key]);
-      if (url === '/api/accounts') return Response.json({ accounts: [account] });
+      if (key === 'GET /api/accounts') return Response.json({ accounts: [account] });
       if (url === '/api/parser-profiles') return Response.json({ profiles: [] });
       if (url === '/api/categories') return Response.json({ categories });
+      if (key === 'POST /api/accounts')
+        return Response.json(
+          { account: { ...account, ...(body as object), id: 'new1' } },
+          { status: 201 },
+        );
       if (key === 'POST /api/imports')
         return Response.json({ importId: 'i1', duplicateOf: null }, { status: 201 });
       if (key === 'POST /api/imports/i1/preview') return Response.json(PREVIEW);
@@ -149,6 +159,8 @@ describe('ImportPage', () => {
     expect(screen.getByText('Total credit (1)')).toBeInTheDocument();
 
     const upload = calls.find((c) => c.method === 'POST' && c.url === '/api/imports');
+    // The account number on the statement matched the existing account: nothing was created.
+    expect(calls.some((c) => c.url === '/api/accounts' && c.method === 'POST')).toBe(false);
     expect(upload?.body).toEqual({
       accountId: 'a1',
       fileName: 'oct.csv',
@@ -175,6 +187,26 @@ describe('ImportPage', () => {
         categoryOverrides: [{ index: 0, categoryId: 'freelance' }],
       }),
     );
+  });
+
+  it('adds the account from the statement when none matches', async () => {
+    const calls = renderPage();
+    await chooseFile(fileOf(statement('50100000005678'), 'nov.csv'));
+    // One more round trip than usual (creating the account).
+    expect(await screen.findByText('Total debit (1)', {}, { timeout: 3000 })).toBeInTheDocument();
+
+    expect(calls.find((c) => c.method === 'POST' && c.url === '/api/accounts')?.body).toEqual({
+      name: 'HDFC Bank Savings ••5678',
+      type: 'savings',
+      bank: 'hdfc',
+      last4: '5678',
+      // Balance before the first row: 11,500.00 after a 1,500.00 credit.
+      openingBalancePaise: 1_000_000,
+      openingBalanceDate: '2026-10-01',
+    });
+    expect(calls.find((c) => c.method === 'POST' && c.url === '/api/imports')?.body).toMatchObject({
+      accountId: 'new1',
+    });
   });
 
   it('explains a password-protected Excel file instead of failing silently', async () => {
