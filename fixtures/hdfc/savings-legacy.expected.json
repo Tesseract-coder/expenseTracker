@@ -1,0 +1,126 @@
+{
+  "profile": "hdfc_savings_v1",
+  "mapping": {
+    "headerRow": 8,
+    "dateCol": 0,
+    "valueDateCol": 3,
+    "narrationCols": [1],
+    "refCol": 2,
+    "balanceCol": 6,
+    "amount": {
+      "kind": "debit_credit",
+      "debitCol": 4,
+      "creditCol": 5
+    },
+    "dateOrder": "dmy"
+  },
+  "rows": [
+    {
+      "txnDate": "2026-10-01",
+      "valueDate": "2026-10-01",
+      "narration": "SAL FOR OCT 26",
+      "refNo": null,
+      "amountPaise": 8500000,
+      "direction": "in",
+      "balancePaise": 10500000,
+      "sourceRow": 11
+    },
+    {
+      "txnDate": "2026-10-02",
+      "valueDate": "2026-10-02",
+      "narration": "ME DC SI 416021XXXXXX1234 SAMPLESTREAM* MONTHLY SUB",
+      "refNo": null,
+      "amountPaise": 64900,
+      "direction": "out",
+      "balancePaise": 10435100,
+      "sourceRow": 12
+    },
+    {
+      "txnDate": "2026-10-03",
+      "valueDate": "2026-10-03",
+      "narration": "ACH C- SAMPLEMOTORSFINDIV26-000123",
+      "refNo": "0000000000000123",
+      "amountPaise": 31250,
+      "direction": "in",
+      "balancePaise": 10466350,
+      "sourceRow": 13
+    },
+    {
+      "txnDate": "2026-10-03",
+      "valueDate": "2026-10-03",
+      "narration": "SAMPLE PHARMA LTD FINAL DIVIDEND 25 26",
+      "refNo": null,
+      "amountPaise": 8800,
+      "direction": "in",
+      "balancePaise": 10475150,
+      "sourceRow": 14
+    },
+    {
+      "txnDate": "2026-10-05",
+      "valueDate": "2026-10-05",
+      "narration": "UPI-CRED CLUB-CRED.CLUB@AXISB-UTIB0000100-427512340005-PAYMENT ON CRED",
+      "refNo": "0000427512340005",
+      "amountPaise": 1245000,
+      "direction": "out",
+      "balancePaise": 9230150,
+      "sourceRow": 15
+    },
+    {
+      "txnDate": "2026-10-07",
+      "valueDate": "2026-10-07",
+      "narration": "FT-A2AINT01 - 50100012345678 - - 10000000001 - SAMPLE WORKS PVT LTD",
+      "refNo": null,
+      "amountPaise": 150000,
+      "direction": "in",
+      "balancePaise": 9380150,
+      "sourceRow": 16
+    },
+    {
+      "txnDate": "2026-10-09",
+      "valueDate": "2026-10-09",
+      "narration": "NWD-416021XXXXXX1234-SAMPLE01-THANE",
+      "refNo": "0000627912340006",
+      "amountPaise": 300000,
+      "direction": "out",
+      "balancePaise": 9080150,
+      "sourceRow": 17
+    },
+    {
+      "txnDate": "2026-10-11",
+      "valueDate": "2026-10-11",
+      "narration": "DC INTL POS TXN DCC+ST 271026-EPR000000000001",
+      "refNo": null,
+      "amountPaise": 2124,
+      "direction": "out",
+      "balancePaise": 9078026,
+      "sourceRow": 18
+    }
+  ],
+  "errors": [],
+  "skipped": 3,
+  "skippedRows": [
+    {
+      "sourceRow": 10,
+      "reason": "summary",
+      "text": "******** ****************************** ************ ******** ******************"
+    },
+    {
+      "sourceRow": 19,
+      "reason": "summary",
+      "text": "******** ****************************** ************ ******** ******************"
+    },
+    {
+      "sourceRow": 20,
+      "reason": "summary",
+      "text": "**************************************************"
+    },
+    {
+      "sourceRow": 22,
+      "reason": "footer",
+      "text": "STATEMENT SUMMARY  :-"
+    }
+  ],
+  "from": "2026-10-01",
+  "to": "2026-10-11",
+  "closingBalancePaise": 9078026
+}

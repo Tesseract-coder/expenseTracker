@@ -58,6 +58,23 @@
   ],
   "errors": [],
   "skipped": 2,
+  "skippedRows": [
+    {
+      "sourceRow": 6,
+      "reason": "summary",
+      "text": "01-10-2026 OPENING BALANCE 50,000.00"
+    },
+    {
+      "sourceRow": 9,
+      "reason": "page_header",
+      "text": "Tran Date CHQNO PARTICULARS DR CR BAL SOL"
+    },
+    {
+      "sourceRow": 12,
+      "reason": "summary",
+      "text": "31-10-2026 TRANSACTION TOTAL 6,884.00 5,000.00"
+    }
+  ],
   "from": "2026-10-02",
   "to": "2026-10-12",
   "closingBalancePaise": 4811600

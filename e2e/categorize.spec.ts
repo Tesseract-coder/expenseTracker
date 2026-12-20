@@ -12,9 +12,11 @@ async function importViaApi(
   rows: { narration: string; amountPaise: number; txnDate: string; direction?: 'in' | 'out' }[],
 ) {
   const up = await request.post('/api/imports', {
-    multipart: {
+    data: {
       accountId,
-      file: { name: 'st.csv', mimeType: 'text/csv', buffer: Buffer.from(`${Math.random()}`) },
+      fileName: 'st.csv',
+      fileSize: 32,
+      sha256: [...Array(64)].map(() => Math.floor(Math.random() * 16).toString(16)).join(''),
     },
   });
   expect(up.ok()).toBeTruthy();

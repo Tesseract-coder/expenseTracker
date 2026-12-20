@@ -1,0 +1,146 @@
+{
+  "profile": "idfc_savings_v1",
+  "mapping": {
+    "headerRow": 12,
+    "dateCol": 0,
+    "valueDateCol": 1,
+    "narrationCols": [2],
+    "refCol": 3,
+    "balanceCol": 6,
+    "amount": {
+      "kind": "debit_credit",
+      "debitCol": 4,
+      "creditCol": 5
+    },
+    "dateOrder": "dmy"
+  },
+  "rows": [
+    {
+      "txnDate": "2026-10-01",
+      "valueDate": "2026-10-01",
+      "narration": "UPI/CR/427512340001/ASHA SAMPLE/HDFC/ashasample/UPI",
+      "refNo": null,
+      "amountPaise": 2500000,
+      "direction": "in",
+      "balancePaise": 7325050,
+      "sourceRow": 14
+    },
+    {
+      "txnDate": "2026-10-02",
+      "valueDate": "2026-10-02",
+      "narration": "UPI/DR/427512340002/CHAI POINT/YESB/chaipointmum/Payment",
+      "refNo": null,
+      "amountPaise": 4000,
+      "direction": "out",
+      "balancePaise": 7321050,
+      "sourceRow": 15
+    },
+    {
+      "txnDate": "2026-10-02",
+      "valueDate": "2026-10-02",
+      "narration": "UPI/DR/427512340002/CHAI POINT/YESB/chaipointmum/Payment",
+      "refNo": null,
+      "amountPaise": 4000,
+      "direction": "out",
+      "balancePaise": 7317050,
+      "sourceRow": 16
+    },
+    {
+      "txnDate": "2026-10-04",
+      "valueDate": "2026-10-04",
+      "narration": "NEFT/IDFBH26277000001/MEERA LANDLORD SHAH/ICIC0001234",
+      "refNo": null,
+      "amountPaise": 1800000,
+      "direction": "out",
+      "balancePaise": 5517050,
+      "sourceRow": 17
+    },
+    {
+      "txnDate": "2026-10-06",
+      "valueDate": "2026-10-06",
+      "narration": "IMPS-OPM/627912340003/ASHA SAMPLE/HDFC0000123/9876/Sip top up",
+      "refNo": null,
+      "amountPaise": 500000,
+      "direction": "out",
+      "balancePaise": 5017050,
+      "sourceRow": 18
+    },
+    {
+      "txnDate": "2026-10-08",
+      "valueDate": "2026-10-08",
+      "narration": "IFT/10293847561/Ms. Rohini Waghmare/10012345678/RENT SHARE",
+      "refNo": null,
+      "amountPaise": 900000,
+      "direction": "in",
+      "balancePaise": 5917050,
+      "sourceRow": 19
+    },
+    {
+      "txnDate": "2026-10-10",
+      "valueDate": "2026-10-10",
+      "narration": "ATM-NFS/CASH WITHDRAWAL/SAMPLE TOWER STATION RD THANE MH IN/627912340004",
+      "refNo": null,
+      "amountPaise": 200000,
+      "direction": "out",
+      "balancePaise": 5717050,
+      "sourceRow": 20
+    },
+    {
+      "txnDate": "2026-10-12",
+      "valueDate": "2026-10-12",
+      "narration": "BB/CASH WITHDRAWAL BY SELF:000123/cash withdrwl by",
+      "refNo": null,
+      "amountPaise": 150000,
+      "direction": "out",
+      "balancePaise": 5567050,
+      "sourceRow": 21
+    },
+    {
+      "txnDate": "2026-10-14",
+      "valueDate": "2026-10-14",
+      "narration": "BB/CHQ DEP/000456/14-10-2026/PRAKASH DESHMUKH /",
+      "refNo": "000456",
+      "amountPaise": 320000,
+      "direction": "in",
+      "balancePaise": 5887050,
+      "sourceRow": 22
+    },
+    {
+      "txnDate": "2026-10-31",
+      "valueDate": "2026-10-31",
+      "narration": "MONTHLY SAVINGS INTEREST CREDIT",
+      "refNo": null,
+      "amountPaise": 6125,
+      "direction": "in",
+      "balancePaise": 5893175,
+      "sourceRow": 23
+    }
+  ],
+  "errors": [],
+  "skipped": 3,
+  "skippedRows": [
+    {
+      "sourceRow": 25,
+      "reason": "summary",
+      "text": "Total 26580 37261.25"
+    },
+    {
+      "sourceRow": 27,
+      "reason": "summary",
+      "text": "Total number of Debits 6"
+    },
+    {
+      "sourceRow": 28,
+      "reason": "summary",
+      "text": "Total number of Credits 4"
+    },
+    {
+      "sourceRow": 30,
+      "reason": "footer",
+      "text": "End of the Statement"
+    }
+  ],
+  "from": "2026-10-01",
+  "to": "2026-10-31",
+  "closingBalancePaise": 5893175
+}

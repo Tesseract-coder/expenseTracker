@@ -48,9 +48,22 @@ export function Section({
   );
 }
 
-export function PreviewLine({ row }: { row: PreviewRow }) {
+export function PreviewLine({
+  row,
+  pickedId,
+  onPick,
+}: {
+  row: PreviewRow;
+  /** Category chosen in the preview (overrides the engine's proposal). */
+  pickedId?: string | undefined;
+  /** When given, the category becomes a button that opens a picker. */
+  onPick?: (() => void) | undefined;
+}) {
   const { byId } = useCategoryMap();
-  const category = row.proposal ? byId.get(row.proposal.categoryId) : undefined;
+  const categoryId = pickedId ?? row.proposal?.categoryId;
+  const category = categoryId ? byId.get(categoryId) : undefined;
+  const label = category ? category.name : 'Uncategorized';
+  const tone = category ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400';
   return (
     <div className="flex items-center gap-2 px-2 py-2 text-sm">
       <span className="w-20 shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -58,16 +71,25 @@ export function PreviewLine({ row }: { row: PreviewRow }) {
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate">{row.payee ?? row.narration}</span>
-        {row.status !== 'duplicate' && (
-          <span
-            className={cn(
-              'truncate text-xs',
-              category ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400',
-            )}
-          >
-            {category ? category.name : 'Uncategorized'}
-          </span>
-        )}
+        {row.status !== 'duplicate' &&
+          (onPick ? (
+            <button
+              type="button"
+              onClick={onPick}
+              aria-label={`Change category for row ${row.sourceRow}: ${label}`}
+              className={cn(
+                '-my-2 flex min-h-11 min-w-0 items-center self-start text-left text-xs underline decoration-dotted underline-offset-2',
+                tone,
+              )}
+            >
+              <span className="truncate">
+                {label}
+                {pickedId ? ' · your pick' : ''}
+              </span>
+            </button>
+          ) : (
+            <span className={cn('truncate text-xs', tone)}>{label}</span>
+          ))}
       </span>
       <Money
         paise={row.amountPaise}

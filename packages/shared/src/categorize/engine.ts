@@ -1,7 +1,7 @@
 import type { Direction } from '../money/money';
 import type { AccountType, Channel } from '../schemas/enums';
 import { builtinDictionary, type CompiledDictionary } from './dictionary';
-import { keywordWords } from './normalize';
+import { isDividendNarration, keywordWords } from './normalize';
 import { prepareSubject, type RulePredicate, type RuleSubject } from './rules';
 
 /**
@@ -124,7 +124,13 @@ export function categorize(
 
   const dictionary = ctx.dictionary ?? builtinDictionary();
   const match = dictionary.match({
-    words: keywordWords(input.narration, input.vpa, input.extraText),
+    words: keywordWords(
+      input.narration,
+      input.vpa,
+      input.extraText,
+      // "TATA MOTORS LTD EQ DIV25 26" has no whole word "div"; let the dividend keyword see it.
+      isDividendNarration(input.narration) ? 'dividend' : null,
+    ),
     direction: input.direction,
     channel: input.channel as Channel | null,
     accountType: input.accountType,

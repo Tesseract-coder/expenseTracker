@@ -101,6 +101,15 @@ export const importCommitRequestSchema = z.object({
   includeNearDuplicates: z.array(z.number().int().min(0)).max(MAX_IMPORT_ROWS).default([]),
   /** Row indices whose transfer suggestion was accepted. */
   acceptTransfers: z.array(z.number().int().min(0)).max(MAX_IMPORT_ROWS).default([]),
+  /**
+   * Categories picked in the preview. Saved as manual, and remembered for the row's payee (a
+   * learned label scoped to its direction), like "Remember this?" on a single transaction.
+   * Ignored for rows saved as an accepted transfer.
+   */
+  categoryOverrides: z
+    .array(z.object({ index: z.number().int().min(0), categoryId: idSchema }))
+    .max(MAX_IMPORT_ROWS)
+    .default([]),
 });
 export type ImportCommitRequest = z.input<typeof importCommitRequestSchema>;
 
@@ -113,6 +122,18 @@ export const importCommitResponseSchema = z.object({
   /** SMS/e-mail entries that matched a statement row and were confirmed with its details. */
   alertsConfirmed: z.number().int().default(0),
 });
+
+/**
+ * Starts a file import. The statement is parsed in the browser and never uploaded: the API gets
+ * only its name, size and SHA-256 (for the "already imported this exact file" warning).
+ */
+export const importCreateRequestSchema = z.object({
+  accountId: idSchema,
+  fileName: z.string().trim().min(1).max(200),
+  fileSize: z.number().int().min(0),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, 'Invalid file hash'),
+});
+export type ImportCreateRequest = z.infer<typeof importCreateRequestSchema>;
 
 export const importUploadResponseSchema = z.object({
   importId: z.string(),
@@ -131,6 +152,8 @@ export const importDtoSchema = z.object({
   source: z.enum(['file', 'sms', 'email']).default('file'),
   fileName: z.string().nullable(),
   fileSize: z.number().int().nullable(),
+  /** Only imports made before files stopped being stored have an original to download. */
+  hasFile: z.boolean().default(false),
   parserProfileId: z.string().nullable(),
   status: z.enum(['uploaded', 'previewed', 'committing', 'committed', 'failed', 'reverted']),
   rowsParsed: z.number().int(),

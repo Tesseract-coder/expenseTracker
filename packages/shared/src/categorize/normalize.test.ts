@@ -173,6 +173,60 @@ const CASES: Row[] = [
   [
     'JIO PREPAID RECHARGE',
     { channel: 'other', payee: 'Jio Prepaid Recharge', key: 'jio prepaid recharge' },
+  ], // ---- IDFC FIRST
+  [
+    'IMPS-OPM/627912340003/ASHA SAMPLE/HDFC0000123/9876/Sip top up',
+    { channel: 'imps', payee: 'Asha Sample', key: 'asha sample', ref: '627912340003' },
+  ],
+  [
+    'IFT/10293847561/Ms. Rohini Waghmare/10012345678/RENT SHARE',
+    { channel: 'other', payee: 'Ms Rohini Waghmare', key: 'ms rohini waghmare' },
+  ],
+  [
+    'BB/CHQ DEP/000456/14-10-2026/PRAKASH DESHMUKH /',
+    { channel: 'other', payee: 'Prakash Deshmukh', key: 'prakash deshmukh' },
+  ],
+  [
+    'BB/CASH WITHDRAWAL BY SELF:000123/cash withdrwl by',
+    { channel: 'atm', payee: null, key: null },
+  ],
+  // ---- HDFC debit card, fund transfer, UPI return
+  [
+    'ME DC SI 416021XXXXXX1234 SAMPLESTREAM* MONTHLY SUB',
+    { channel: 'card', payee: 'Samplestream', key: 'samplestream' },
+  ],
+  ['DC INTL POS TXN DCC+ST 271026-EPR000000000001', { channel: 'charges', payee: null, key: null }],
+  [
+    'FT-A2AINT01 - 50100012345678 - - 10000000001 - SAMPLE WORKS PVT LTD',
+    { channel: 'other', payee: 'Sample Works', key: 'sample works' },
+  ],
+  ['UPIRET-12345678-427512340007', { channel: 'upi', payee: null, key: null }],
+  // ---- Salary by month and dividends keep one counterparty across months/years
+  ['SAL FOR OCT 26', { channel: 'other', payee: 'Salary', key: 'salary' }],
+  ['SALARY FOR MAR 27', { channel: 'other', payee: 'Salary', key: 'salary' }],
+  [
+    'SAMPLE MOTORS LTD EQ DIV25 26',
+    { channel: 'other', payee: 'Sample Motors', key: 'sample motors' },
+  ],
+  [
+    'SAMPLE PHARMA LTD FINAL DIVIDEND 25 26',
+    { channel: 'other', payee: 'Sample Pharma', key: 'sample pharma' },
+  ],
+  [
+    'NESCO SAMPLE LIMITED 67TH EQUITY DIV 2025 26',
+    { channel: 'other', payee: 'Nesco Sample', key: 'nesco sample' },
+  ],
+  [
+    'ACH C- SAMPLEMOTORSFINDIV26-000123',
+    { channel: 'ach', payee: 'Samplemotors', key: 'samplemotors' },
+  ],
+  ['ACH C- SAMPLE1STINTDIV12345678-1234567', { channel: 'ach', payee: 'Sample', key: 'sample' }],
+  ['ACH C- AWL FNL DIV 2025 26-123456', { channel: 'ach', payee: 'Awl', key: 'awl' }],
+  ['ACH C- FINAL DIV25 26-123456', { channel: 'ach', payee: null, key: null }],
+  // ...but names that merely contain DIV are untouched.
+  [
+    'NEFT CR-SBIN0001234-DIVYA SHARMA-RENT',
+    { channel: 'neft', payee: 'Divya Sharma', key: 'divya sharma' },
   ],
 ];
 

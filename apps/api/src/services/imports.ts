@@ -7,6 +7,7 @@ import {
   createNearDuplicateMatcher,
   findTransferPairs,
   type ImportCommitRequest,
+  type ImportCreateRequest,
   type ImportDto,
   type ImportPreviewRequest,
   type ImportPreviewResponse,
@@ -29,6 +30,7 @@ import { ApiException, notFound } from '../lib/errors';
 import { newId } from '../lib/ids';
 import { getAccount } from './accounts';
 import { getUncategorizedId } from './categories';
+import { assertCategories } from './transactions';
 import {
   COUNTERPARTY_ID_BY_KEY,
   hitStatements,
@@ -77,6 +79,7 @@ function toDto(r: ImportRow): ImportDto {
     source: r.source,
     fileName: r.fileName,
     fileSize: r.fileSize,
+    hasFile: r.r2Key !== null,
     parserProfileId: r.parserProfileId,
     status: r.status,
     rowsParsed: r.rowsParsed,
@@ -119,35 +122,21 @@ export async function listImports(db: Db, userId: string): Promise<ImportDto[]> 
 
 // ---------------------------------------------------------------------------- upload
 
-const CONTENT_TYPES: Record<string, string> = {
-  csv: 'text/csv',
-  txt: 'text/plain',
-  xls: 'application/vnd.ms-excel',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pdf: 'application/pdf',
-};
-
-export async function uploadStatement(
-  db: Db,
-  env: Env,
-  userId: string,
-  accountId: string,
-  file: File,
-) {
+/**
+ * Records a file import. The statement itself stays on the device (parsed in the browser); only
+ * its name, size and SHA-256 arrive here. The hash is client-supplied and drives nothing but the
+ * "already imported this exact file" warning, so trusting it is harmless.
+ */
+export async function uploadStatement(db: Db, userId: string, body: ImportCreateRequest) {
+  const { accountId, fileName, fileSize, sha256: sha } = body;
   await getAccount(db, userId, accountId);
-  const ext = file.name.toLowerCase().split('.').pop() ?? '';
+  const ext = fileName.toLowerCase().split('.').pop() ?? '';
   if (!(IMPORT_FILE_EXTENSIONS as readonly string[]).includes(ext)) {
     throw badRequest('unsupported_file', 'Upload a CSV, TXT, XLS, XLSX or PDF statement');
   }
-  if (file.size === 0) throw badRequest('empty_file', 'The file is empty');
-  if (file.size > MAX_IMPORT_FILE_BYTES)
+  if (fileSize === 0) throw badRequest('empty_file', 'The file is empty');
+  if (fileSize > MAX_IMPORT_FILE_BYTES)
     throw new ApiException(413, 'file_too_large', 'Statements must be under 5 MB');
-
-  const bytes = await file.arrayBuffer();
-  if (ext === 'pdf' && new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-')
-    throw badRequest('unsupported_file', 'This file is not a PDF');
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const sha = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
   const previous = await db
     .select({ id: imports.id, fileName: imports.fileName, committedAt: imports.committedAt })
@@ -163,21 +152,15 @@ export async function uploadStatement(
     .get();
 
   const id = newId();
-  const r2Key = `${r2Base(userId, id)}/${sha}.${ext}`;
-  await env.STATEMENTS.put(r2Key, bytes, {
-    // Content type comes from the extension, never from the client (it is served back later).
-    httpMetadata: { contentType: CONTENT_TYPES[ext] ?? 'application/octet-stream' },
-    sha256: sha,
-  });
   await db.insert(imports).values({
     id,
     userId,
     accountId,
     source: 'file',
-    r2Key,
-    fileName: file.name.slice(0, 200),
+    r2Key: null,
+    fileName,
     fileSha256: sha,
-    fileSize: file.size,
+    fileSize,
     status: 'uploaded',
   });
   return {
@@ -603,6 +586,13 @@ export async function commitImport(
 
     const includeNear = new Set(decisions.includeNearDuplicates);
     const acceptTransfers = new Set(decisions.acceptTransfers);
+    const overrides = new Map(decisions.categoryOverrides.map((o) => [o.index, o.categoryId]));
+    await assertCategories(db, userId, [...overrides.values()]);
+    /** Learned labels from preview picks, keyed by counterparty key + direction (last pick wins). */
+    const labelsToLearn = new Map<
+      string,
+      { key: string; direction: 'in' | 'out'; categoryId: string }
+    >();
     const uncategorizedId = await getUncategorizedId(db, userId);
     const systemIds = await systemCategoryIds(db, userId);
     const now = Date.now();
@@ -658,8 +648,16 @@ export async function commitImport(
           categoryId: systemIds[transfer.kind],
         });
       }
-      const cat = transfer ? null : r.cat;
+      const picked = transfer ? undefined : overrides.get(r.index);
+      const cat = transfer || picked ? null : r.cat;
       if (cat) applied.push(cat);
+      if (picked && r.cpKey) {
+        labelsToLearn.set(`${r.cpKey}|${r.direction}`, {
+          key: r.cpKey,
+          direction: r.direction,
+          categoryId: picked,
+        });
+      }
       if (r.cpKey && r.payee) {
         counterpartiesToUpsert.set(r.cpKey, {
           id: newId(),
@@ -688,8 +686,10 @@ export async function commitImport(
         vpa: r.vpa,
         ifscPrefix: r.ifscPrefix,
         refNo: r.refNo ?? r.narrationRef,
-        categoryId: transfer ? systemIds[transfer.kind] : (cat?.categoryId ?? uncategorizedId),
-        categorizedBy: transfer ? 'manual' : (cat?.categorizedBy ?? 'none'),
+        categoryId: transfer
+          ? systemIds[transfer.kind]
+          : (picked ?? cat?.categoryId ?? uncategorizedId),
+        categorizedBy: transfer || picked ? 'manual' : (cat?.categorizedBy ?? 'none'),
         ruleId: cat?.ruleId ?? null,
         learnedLabelId: cat?.learnedLabelId ?? null,
         confidence: cat?.confidence ?? null,
@@ -791,6 +791,12 @@ export async function commitImport(
         ),
       );
     }
+    if (labelsToLearn.size) {
+      // Runs after the counterparty upsert above, so new payees already have ids.
+      const json = JSON.stringify([...labelsToLearn.values()]);
+      stmts.push(env.DB.prepare(UPDATE_LEARNED_FROM_PREVIEW_SQL).bind(userId, now, json));
+      stmts.push(env.DB.prepare(INSERT_LEARNED_FROM_PREVIEW_SQL).bind(userId, now, json));
+    }
     stmts.push(...hitStatements(env.DB, userId, applied));
     const results = stmts.length ? await env.DB.batch(stmts) : [];
     const inserted = results
@@ -824,6 +830,28 @@ export async function commitImport(
     throw err;
   }
 }
+
+/**
+ * Preview picks → learned labels ({key, direction, categoryId} JSON in ?3). Same scope as
+ * "Remember this?" with its defaults: this payee, this direction, any account.
+ */
+const PICK_CP = `${COUNTERPARTY_ID_BY_KEY("json_extract(p.value, '$.key')", '?1')}`;
+const UPDATE_LEARNED_FROM_PREVIEW_SQL = `update learned_labels set
+    category_id = (select json_extract(p.value, '$.categoryId') from json_each(?3) p
+      where ${PICK_CP} = learned_labels.counterparty_id
+        and json_extract(p.value, '$.direction') = learned_labels.direction),
+    enabled = 1, updated_at = ?2
+  where user_id = ?1 and account_id is null and exists (select 1 from json_each(?3) p
+    where ${PICK_CP} = learned_labels.counterparty_id
+      and json_extract(p.value, '$.direction') = learned_labels.direction)`;
+const INSERT_LEARNED_FROM_PREVIEW_SQL = `insert into learned_labels
+    (id, user_id, counterparty_id, direction, account_id, category_id, enabled, hit_count, created_at, updated_at)
+  select lower(hex(randomblob(16))), ?1, ${PICK_CP}, json_extract(p.value, '$.direction'), null,
+    json_extract(p.value, '$.categoryId'), 1, 0, ?2, ?2
+  from json_each(?3) p
+  where ${PICK_CP} is not null and not exists (select 1 from learned_labels l
+    where l.user_id = ?1 and l.counterparty_id = ${PICK_CP}
+      and l.direction = json_extract(p.value, '$.direction') and l.account_id is null)`;
 
 // ---------------------------------------------------------------------------- revert & file
 

@@ -77,7 +77,7 @@ import {
   confirmTransactionsResponseSchema,
 } from '@kharcha/shared';
 import { z } from 'zod';
-import { apiDelete, apiGet, apiPatch, apiPost, apiPut, apiUpload } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api';
 
 export type TxnFilters = Omit<TransactionListQuery, 'cursor' | 'limit'>;
 
@@ -320,11 +320,17 @@ export const useParserProfiles = () =>
 
 export function useUploadStatement() {
   return useMutation({
-    mutationFn: ({ accountId, file }: { accountId: string; file: File }) => {
-      const form = new FormData();
-      form.set('accountId', accountId);
-      form.set('file', file);
-      return apiUpload('/imports', form, importUploadResponseSchema);
+    // The statement never leaves the device: only its name, size and SHA-256 are sent.
+    mutationFn: async ({ accountId, file }: { accountId: string; file: File }) => {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      const sha256 = [...new Uint8Array(digest)]
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      return apiPost(
+        '/imports',
+        { accountId, fileName: file.name, fileSize: file.size, sha256 },
+        importUploadResponseSchema,
+      );
     },
   });
 }

@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import {
   importCommitRequestSchema,
+  importCreateRequestSchema,
   importPreviewRequestSchema,
   parserProfileCreateSchema,
 } from '@kharcha/shared';
 import type { AppEnv } from '../env';
 import { getDb } from '../db/client';
-import { ApiException } from '../lib/errors';
 import { zv } from '../lib/validate';
 import { rateLimit } from '../middleware/rateLimit';
 import {
@@ -21,16 +21,9 @@ import { createParserProfile, listParserProfiles } from '../services/parserProfi
 
 export const importRoutes = new Hono<AppEnv>()
   .get('/', async (c) => c.json({ imports: await listImports(getDb(c.env.DB), c.get('user').id) }))
-  .post('/', rateLimit('upload'), async (c) => {
-    const body = await c.req.parseBody();
-    const file = body.file;
-    const accountId = body.accountId;
-    if (!(file instanceof File) || typeof accountId !== 'string' || !accountId) {
-      throw new ApiException(400, 'validation_error', 'Choose an account and a statement file');
-    }
-    const result = await uploadStatement(getDb(c.env.DB), c.env, c.get('user').id, accountId, file);
-    return c.json(result, 201);
-  })
+  .post('/', rateLimit('upload'), zv('json', importCreateRequestSchema), async (c) =>
+    c.json(await uploadStatement(getDb(c.env.DB), c.get('user').id, c.req.valid('json')), 201),
+  )
   .post('/:id/preview', rateLimit('import'), zv('json', importPreviewRequestSchema), async (c) =>
     c.json(
       await previewImport(

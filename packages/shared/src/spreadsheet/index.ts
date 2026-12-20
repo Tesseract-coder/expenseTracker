@@ -13,6 +13,38 @@ import type { Grid } from '../import/mapping';
 
 export type SpreadsheetKind = 'csv' | 'xlsx';
 
+/** A statement file that cannot be read at all; `message` is safe to show to the user. */
+export class SpreadsheetReadError extends Error {
+  constructor(
+    readonly reason: 'password_protected' | 'corrupt',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'SpreadsheetReadError';
+  }
+}
+
+const PROTECTED_MESSAGE =
+  'This Excel file is password-protected. Open it in Excel (or Google Sheets), save a copy without the password, and import that.';
+const CORRUPT_MESSAGE =
+  "This file couldn't be read. It may be damaged or not a real Excel file: download the statement again, or export it as CSV.";
+
+/** UTF-16LE name of the stream Office puts inside an encrypted .xlsx (an OLE container). */
+const ENCRYPTED_PACKAGE = new Uint8Array(
+  [...'EncryptedPackage'].flatMap((ch) => [ch.charCodeAt(0), 0]),
+);
+
+function containsBytes(hay: Uint8Array, needle: Uint8Array): boolean {
+  outer: for (let i = 0; i + needle.length <= hay.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+/** SheetJS reports protection in several ways; "Unsupported ZIP encryption" also fires on junk. */
+const PROTECTED_ERROR = /password|ECMA-376 Encrypted|encryption scheme|EncryptionInfo/i;
+
 export function kindFromFileName(name: string): SpreadsheetKind | null {
   const ext = name.toLowerCase().split('.').pop();
   if (ext === 'csv' || ext === 'txt') return 'csv';
@@ -61,7 +93,17 @@ export function readSpreadsheet(data: ArrayBuffer, fileName: string): Grid {
     const text = decodeText(data);
     if (!/<table/i.test(text)) return parseDelimited(text);
   }
-  const wb = XLSX.read(data, { type: 'array', cellDates: true, dense: true });
+  if (isOle && containsBytes(new Uint8Array(data), ENCRYPTED_PACKAGE))
+    throw new SpreadsheetReadError('password_protected', PROTECTED_MESSAGE);
+  let wb: XLSX.WorkBook;
+  try {
+    wb = XLSX.read(data, { type: 'array', cellDates: true, dense: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw PROTECTED_ERROR.test(msg)
+      ? new SpreadsheetReadError('password_protected', PROTECTED_MESSAGE)
+      : new SpreadsheetReadError('corrupt', CORRUPT_MESSAGE);
+  }
   const sheetName = wb.SheetNames[0];
   const sheet = sheetName ? wb.Sheets[sheetName] : undefined;
   if (!sheet) return [];

@@ -98,6 +98,18 @@
   ],
   "errors": [],
   "skipped": 1,
+  "skippedRows": [
+    {
+      "sourceRow": 6,
+      "reason": "summary",
+      "text": "******** ******** ******** ******** ******** ******** ********"
+    },
+    {
+      "sourceRow": 17,
+      "reason": "footer",
+      "text": "STATEMENT SUMMARY :-"
+    }
+  ],
   "from": "2026-10-01",
   "to": "2026-10-31",
   "closingBalancePaise": 10485150

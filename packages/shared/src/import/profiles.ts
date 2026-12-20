@@ -16,6 +16,12 @@ export interface BankProfile {
   bank: Bank | null;
   accountType: Extract<AccountType, 'savings' | 'credit_card'> | null;
   label: string;
+  /**
+   * Optional bank fingerprint searched in the rows above the header (IFSC prefix, bank name).
+   * Breaks ties between banks that share column names (IDFC FIRST and Axis both use
+   * Transaction Date / Particulars / Debit / Credit).
+   */
+  signature?: RegExp;
   columns: {
     date: string[];
     valueDate?: string[];
@@ -189,6 +195,24 @@ export const BANK_PROFILES: readonly BankProfile[] = [
       defaultDirection: 'out',
     },
   },
+  {
+    // IDFC FIRST is not in BANKS (adding it would rebuild `accounts`); its accounts use 'other'.
+    id: 'idfc_savings_v1',
+    bank: 'other',
+    accountType: 'savings',
+    label: 'IDFC FIRST — Savings',
+    signature: /IDFB0|IDFC\s*FIRST/i,
+    columns: {
+      date: ['transactiondate'],
+      valueDate: ['valuedate'],
+      narration: [['particulars']],
+      ref: ['chequeno'],
+      amountKind: 'debit_credit',
+      debit: ['debit'],
+      credit: ['credit'],
+      balance: ['balance'],
+    },
+  },
 ];
 
 /** Broad aliases used when no bank profile matches; result is a suggestion for the wizard. */
@@ -325,17 +349,30 @@ export function detectProfile(
 ): ProfileMatch | null {
   let best: { m: ProfileMatch; rank: number } | null = null;
   const limit = Math.min(grid.length, HEADER_SCAN_ROWS);
+  let preamble: string | null = null; // text above the header row, built only when a profile asks
+  let preambleRow = -1;
   for (let r = 0; r < limit; r++) {
     for (const profile of BANK_PROFILES) {
       const m = matchProfileAt(grid, r, profile);
       if (!m) continue;
+      let signatureBonus = 0;
+      if (profile.signature) {
+        if (preambleRow !== r) {
+          preamble = grid
+            .slice(0, r)
+            .map((row) => row.join(' '))
+            .join('\n');
+          preambleRow = r;
+        }
+        if (profile.signature.test(preamble ?? '')) signatureBonus = 0.3;
+      }
       const hintBonus =
-        (hint.bank && profile.bank === hint.bank ? 0.5 : 0) +
+        (hint.bank && hint.bank !== 'other' && profile.bank === hint.bank ? 0.5 : 0) +
         (hint.accountType &&
         profile.accountType === (hint.accountType === 'credit_card' ? 'credit_card' : 'savings')
           ? 0.25
           : 0);
-      const rank = m.score + hintBonus + m.matched / 100;
+      const rank = m.score + hintBonus + signatureBonus + m.matched / 100;
       if (!best || rank > best.rank) best = { m, rank };
     }
   }

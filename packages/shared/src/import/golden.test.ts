@@ -16,6 +16,8 @@ const fixture = (p: string) => fileURLToPath(new URL(`../../../../fixtures/${p}`
 
 const CASES: { file: string; bank: Bank; type: AccountType; profile: string }[] = [
   { file: 'hdfc/savings.xlsx', bank: 'hdfc', type: 'savings', profile: 'hdfc_savings_v1' },
+  { file: 'hdfc/savings-legacy.xls', bank: 'hdfc', type: 'savings', profile: 'hdfc_savings_v1' },
+  { file: 'idfc/savings.xlsx', bank: 'other', type: 'savings', profile: 'idfc_savings_v1' },
   { file: 'hdfc/credit-card.csv', bank: 'hdfc', type: 'credit_card', profile: 'hdfc_cc_v1' },
   { file: 'icici/savings.xlsx', bank: 'icici', type: 'savings', profile: 'icici_savings_v1' },
   { file: 'icici/credit-card.csv', bank: 'icici', type: 'credit_card', profile: 'icici_cc_v1' },
@@ -69,6 +71,62 @@ describe('statement golden files', () => {
       writeFileSync(goldenPath, `${JSON.stringify(actual, null, 2)}\n`);
     }
     expect(actual).toEqual(JSON.parse(readFileSync(goldenPath, 'utf8')));
+  });
+});
+
+/** Reads a summary block: a row holding `labels`, values on the next row in the same columns. */
+function summaryValues(grid: string[][], labels: string[]): number[] {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+  const at = grid.findIndex((r) => labels.every((l) => r.map(norm).includes(l)));
+  expect(at, `summary row with ${labels.join(', ')}`).toBeGreaterThanOrEqual(0);
+  const header = (grid[at] as string[]).map(norm);
+  return labels.map((l) => Math.round(Number(grid[at + 1]?.[header.indexOf(l)]) * 100));
+}
+
+describe('statements reconcile with their own summary', () => {
+  it.each([
+    {
+      file: 'idfc/savings.xlsx',
+      labels: ['openingbalance', 'totaldebit', 'totalcredit', 'closingbalance'],
+    },
+    {
+      file: 'hdfc/savings-legacy.xls',
+      labels: ['openingbalance', 'debits', 'credits', 'closingbal'],
+    },
+  ])('$file: every row read, totals and closing balance match', async ({ file, labels }) => {
+    const grid = await load(file);
+    const r = parseGrid(grid, detectProfile(grid)!.mapping);
+    const [opening, debit, credit, closing] = summaryValues(grid, labels);
+    const sum = (dir: 'in' | 'out') =>
+      r.rows.filter((x) => x.direction === dir).reduce((s, x) => s + x.amountPaise, 0);
+    expect(r.errors).toEqual([]);
+    expect(sum('out')).toBe(debit);
+    expect(sum('in')).toBe(credit);
+    expect(opening! - debit! + credit!).toBe(closing);
+    expect(r.closingBalancePaise).toBe(closing);
+    // Nothing between the header and the footer is silently dropped.
+    expect(
+      r.skippedRows.every((s) => ['summary', 'page_header', 'footer'].includes(s.reason)),
+    ).toBe(true);
+  });
+
+  it('keeps genuinely identical rows within one statement', async () => {
+    const grid = await load('idfc/savings.xlsx');
+    const rows = parseGrid(grid, detectProfile(grid)!.mapping).rows.filter(
+      (x) => x.amountPaise === 4000,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.narration).toBe(rows[1]!.narration);
+  });
+
+  it('does not take an IDFC FIRST statement for Axis (same column names)', async () => {
+    const grid = await load('idfc/savings.xlsx');
+    expect(detectProfile(grid, { bank: 'axis', accountType: 'savings' })?.profile.id).toBe(
+      'axis_savings_v1', // an explicit account hint still wins
+    );
+    expect(detectProfile(grid, { bank: 'other', accountType: 'savings' })?.profile.id).toBe(
+      'idfc_savings_v1',
+    );
   });
 });
 

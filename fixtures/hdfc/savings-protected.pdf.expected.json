@@ -108,6 +108,18 @@
   ],
   "errors": [],
   "skipped": 0,
+  "skippedRows": [
+    {
+      "sourceRow": 10,
+      "reason": "page_header",
+      "text": "Date Narration Chq./Ref.No. Value Dt Withdrawal Amt. Deposit Amt. Closing Balanc"
+    },
+    {
+      "sourceRow": 15,
+      "reason": "footer",
+      "text": "STATEMENT SUMMARY :-"
+    }
+  ],
   "from": "2026-10-01",
   "to": "2026-10-28",
   "closingBalancePaise": 10074850

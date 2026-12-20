@@ -9,6 +9,8 @@ import {
   type ImportPreviewResponse,
   MAX_IMPORT_ROWS,
   PdfReadError,
+  ROW_SKIP_REASON_LABEL,
+  type SkippedRow,
   detectProfile,
   formatINR,
   guessGenericMapping,
@@ -28,6 +30,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field, Select } from '@/components/ui/input';
 import { errorMessage } from '@/lib/api';
+import { CategoryPicker } from '@/features/categories/CategoryPicker';
 import { cn } from '@/lib/utils';
 import { MappingWizard } from './MappingWizard';
 import { PdfPasswordStep } from './PdfPasswordStep';
@@ -54,6 +57,8 @@ type Step =
       profileLabel: string;
       preview: ImportPreviewResponse;
       parseErrors: { sourceRow: number; message: string }[];
+      /** Non-transaction rows (totals, separators, footer), with reasons; device-only. */
+      skippedRows: SkippedRow[];
       duplicateOf: { fileName: string | null; committedAt: number | null } | null;
     }
   | {
@@ -76,6 +81,8 @@ export function ImportPage() {
   const [step, setStep] = useState<Step>({ kind: 'select' });
   const [accountId, setAccountId] = useState(() => localStorage.getItem(LAST_IMPORT_ACCOUNT) ?? '');
   const [busy, setBusy] = useState<string | null>(null);
+  /** Why the last file couldn't be read (password-protected, damaged…), shown under the picker. */
+  const [readError, setReadError] = useState<string | null>(null);
 
   const active = (accounts.data ?? []).filter((a) => a.active && a.type !== 'cash');
   const account: AccountDto | undefined = active.find((a) => a.id === accountId) ?? active[0];
@@ -136,6 +143,7 @@ export function ImportPage() {
         profileLabel: label,
         preview,
         parseErrors: parsed.errors,
+        skippedRows: parsed.skippedRows,
         duplicateOf,
       });
     } finally {
@@ -146,6 +154,7 @@ export function ImportPage() {
   async function onFile(file: File, password?: string) {
     if (!account) return;
     localStorage.setItem(LAST_IMPORT_ACCOUNT, account.id);
+    setReadError(null);
     setBusy('Reading statement…');
     try {
       // Use fresh account + saved-profile data: a mapping saved moments ago (or a page that is still
@@ -192,6 +201,8 @@ export function ImportPage() {
           file,
           ...(err.reason === 'password_incorrect' ? { error: err.message } : {}),
         });
+      } else if (err instanceof Error && err.name === 'SpreadsheetReadError') {
+        setReadError(err.message);
       } else toast.error(errorMessage(err));
     } finally {
       setBusy(null);
@@ -350,10 +361,19 @@ export function ImportPage() {
         <Upload aria-hidden className="size-8 text-primary" />
         <span className="text-sm font-medium">Choose statement file</span>
         <span className="text-xs text-muted-foreground">
-          HDFC, ICICI, SBI, Axis, Kotak recognised automatically · PDFs can be password-protected ·
-          up to 5 MB
+          HDFC, ICICI, SBI, Axis, Kotak, IDFC FIRST recognised automatically · read on this device,
+          never uploaded · PDFs can be password-protected · up to 5 MB
         </span>
       </label>
+      {readError && (
+        <p
+          role="alert"
+          className="flex gap-2 rounded-lg border border-expense/40 p-3 text-sm text-foreground"
+        >
+          <AlertTriangle aria-hidden className="size-5 shrink-0 text-expense" />
+          {readError}
+        </p>
+      )}
       <input
         id="statement-file"
         type="file"
@@ -410,6 +430,36 @@ function PreviewStep({
   );
   const [include, setInclude] = useState(() => new Set<number>());
   const [showAll, setShowAll] = useState(false);
+  /** Categories picked in the preview, by row index. Saved as manual + remembered for the payee. */
+  const [picks, setPicks] = useState(() => new Map<number, string>());
+  const [pickFor, setPickFor] = useState<(typeof preview.rows)[number] | null>(null);
+  const statement = useMemo(() => {
+    const t = { debit: 0, credit: 0, debits: 0, credits: 0 };
+    for (const r of preview.rows) {
+      if (r.direction === 'out') {
+        t.debit += r.amountPaise;
+        t.debits++;
+      } else {
+        t.credit += r.amountPaise;
+        t.credits++;
+      }
+    }
+    return t;
+  }, [preview.rows]);
+
+  /** A pick applies to every row of the same payee and direction in this statement. */
+  function pick(row: (typeof preview.rows)[number], categoryId: string) {
+    const next = new Map(picks);
+    for (const r of preview.rows) {
+      const same =
+        r.index === row.index ||
+        (row.payee !== null && r.payee === row.payee && r.direction === row.direction);
+      if (same && r.status !== 'duplicate') next.set(r.index, categoryId);
+    }
+    setPicks(next);
+  }
+  const editable = (r: (typeof preview.rows)[number]) =>
+    !(r.transfer && accept.has(r.index)) ? () => setPickFor(r) : undefined;
   const toImport = fresh.length + include.size;
   const net = useMemo(
     () =>
@@ -428,14 +478,24 @@ function PreviewStep({
     try {
       const r = await commit.mutateAsync({
         importId: step.importId,
-        body: { includeNearDuplicates: [...include], acceptTransfers: [...accept] },
+        body: {
+          includeNearDuplicates: [...include],
+          acceptTransfers: [...accept],
+          categoryOverrides: [...picks]
+            .filter(([index]) => !accept.has(index))
+            .map(([index, categoryId]) => ({ index, categoryId })),
+        },
       });
       toast.success(`Imported ${r.inserted} transactions`);
       onDone({
         inserted: r.inserted,
         skipped: r.skippedDuplicates,
         transfers: r.transfersLinked,
-        categorized: r.categorized,
+        categorized:
+          r.categorized +
+          [...picks.keys()].filter(
+            (i) => !accept.has(i) && (fresh.some((f) => f.index === i) || include.has(i)),
+          ).length,
       });
     } catch (err) {
       toast.error(errorMessage(err));
@@ -483,6 +543,14 @@ function PreviewStep({
           value={step.parseErrors.length}
           tone={step.parseErrors.length ? 'text-expense' : undefined}
         />
+        <Card className="p-3">
+          <p className="text-xs text-muted-foreground">Total debit ({statement.debits})</p>
+          <Money paise={statement.debit} className="text-lg font-semibold" />
+        </Card>
+        <Card className="p-3">
+          <p className="text-xs text-muted-foreground">Total credit ({statement.credits})</p>
+          <Money paise={statement.credit} className="text-lg font-semibold" />
+        </Card>
       </div>
 
       {preview.reconciliation && (
@@ -568,10 +636,14 @@ function PreviewStep({
 
       <Section
         title={`New transactions (${fresh.length})`}
-        hint={fresh.length ? `Net ${net >= 0 ? '+' : '−'}${formatINR(Math.abs(net))}` : undefined}
+        hint={
+          fresh.length
+            ? `Net ${net >= 0 ? '+' : '−'}${formatINR(Math.abs(net))} · tap a category to change it`
+            : undefined
+        }
       >
         {(showAll ? fresh : fresh.slice(0, 30)).map((r) => (
-          <PreviewLine key={r.index} row={r} />
+          <PreviewLine key={r.index} row={r} pickedId={picks.get(r.index)} onPick={editable(r)} />
         ))}
         {fresh.length > 30 && !showAll && (
           <button
@@ -597,6 +669,23 @@ function PreviewStep({
         </details>
       )}
 
+      {step.skippedRows.length > 0 && (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 text-sm text-muted-foreground">
+            Rows that aren't transactions ({step.skippedRows.length}) — skipped
+          </summary>
+          <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+            {step.skippedRows.map((s) => (
+              <li key={s.sourceRow} className="flex min-w-0 gap-2">
+                <span className="shrink-0 tabular-nums">Row {s.sourceRow}</span>
+                <span className="shrink-0">{ROW_SKIP_REASON_LABEL[s.reason]}</span>
+                <span className="min-w-0 truncate">{s.text}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {step.parseErrors.length > 0 && (
         <details>
           <summary className="min-h-11 cursor-pointer py-2 text-sm text-expense">
@@ -611,6 +700,18 @@ function PreviewStep({
           </ul>
         </details>
       )}
+
+      <CategoryPicker
+        open={pickFor !== null}
+        onOpenChange={(open) => !open && setPickFor(null)}
+        direction={pickFor?.direction ?? 'out'}
+        selectedId={pickFor ? (picks.get(pickFor.index) ?? pickFor.proposal?.categoryId) : null}
+        title={pickFor?.payee ? `Category for ${pickFor.payee}` : 'Choose category'}
+        onSelect={(c) => {
+          if (pickFor) pick(pickFor, c.id);
+          setPickFor(null);
+        }}
+      />
 
       <div className="sticky bottom-20 z-10 -mx-4 border-t border-border bg-background px-4 pt-3 pb-2">
         <Button

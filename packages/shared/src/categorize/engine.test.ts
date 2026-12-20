@@ -106,6 +106,19 @@ describe('categorize pipeline', () => {
     expect(r?.reason).toBe('learned:cp_swiggy');
   });
 
+  it.each([
+    ['SAMPLE MOTORS LTD EQ DIV25 26', 'in', 'dividend'],
+    ['ACH C- SAMPLEMOTORSFINDIV26-000123', 'in', 'dividend'],
+    ['SAMPLE MOTORS LTD EQ DIV25 26', 'out', null], // dividends are inbound only
+    ['UPI-DIVYA SHARMA-DIVYA@OKSBI-SBIN0001234-427512340008-UPI', 'in', null],
+  ] as const)('dividend marker glued to a year or name: %s (%s)', (narration, direction, slug) => {
+    const r = categorize(
+      input({ narration, direction, vpa: null, counterpartyKey: null, counterpartyId: null }),
+      ctx(),
+    );
+    expect(r?.categoryId ?? null).toBe(slug ? `cat_${slug}` : null);
+  });
+
   it('uses the keyword dictionary last', () => {
     expect(categorize(input(), ctx())).toMatchObject({
       categoryId: 'cat_food_delivery',

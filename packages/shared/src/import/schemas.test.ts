@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   importCommitRequestSchema,
+  importCreateRequestSchema,
   importPreviewRequestSchema,
   MAX_IMPORT_ROWS,
   parserProfileCreateSchema,
@@ -47,7 +48,17 @@ describe('import schemas', () => {
     expect(importCommitRequestSchema.parse({})).toEqual({
       includeNearDuplicates: [],
       acceptTransfers: [],
+      categoryOverrides: [],
     });
+  });
+
+  it('accepts file metadata only for a new import', () => {
+    const ok = { accountId: 'a1', fileName: 'oct.xlsx', fileSize: 10, sha256: 'ab'.repeat(32) };
+    expect(importCreateRequestSchema.parse(ok)).toEqual(ok);
+    expect(importCreateRequestSchema.safeParse({ ...ok, sha256: 'AB'.repeat(32) }).success).toBe(
+      false,
+    );
+    expect(importCreateRequestSchema.safeParse({ ...ok, fileName: ' ' }).success).toBe(false);
   });
 
   it('validates saved mappings', () => {

@@ -91,20 +91,23 @@ export async function cashAccountId(): Promise<string> {
   return body.accounts.find((a: any) => a.type === 'cash').id;
 }
 
+export async function sha256Hex(content: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Starts a file import the way the web app does: name, size and hash only, never the bytes. */
 export async function upload(
   accountId: string,
   name = 'statement.csv',
   content = 'Date,Narration\n',
 ): Promise<CallResult> {
-  const form = new FormData();
-  form.set('accountId', accountId);
-  form.set('file', new File([content], name, { type: 'text/csv' }));
-  const res = await devApp.request(
-    'http://localhost/api/imports',
-    { method: 'POST', body: form },
-    devEnv(),
-  );
-  return { status: res.status, body: await res.json() };
+  return postJson('/api/imports', {
+    accountId,
+    fileName: name,
+    fileSize: new TextEncoder().encode(content).length,
+    sha256: await sha256Hex(content),
+  });
 }
 
 export function previewBody(rows: any[], extra: Record<string, unknown> = {}) {

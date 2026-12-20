@@ -43,10 +43,32 @@ export interface ParsedRow {
   sourceRow: number;
 }
 
+/** Why a non-blank row after the header was not read as a transaction. */
+export type RowSkipReason =
+  'page_header' | 'summary' | 'no_amount' | 'not_a_transaction' | 'footer';
+
+/** Preview wording for each reason. */
+export const ROW_SKIP_REASON_LABEL: Record<RowSkipReason, string> = {
+  page_header: 'Repeated column header',
+  summary: 'Total, balance or separator line',
+  no_amount: 'Dated row with no amount',
+  not_a_transaction: 'No date and no transaction details',
+  footer: 'Statement summary and everything after it',
+};
+
+export interface SkippedRow {
+  sourceRow: number;
+  reason: RowSkipReason;
+  /** The row's text (≤ 80 chars), shown in the preview only; never sent to the API. */
+  text: string;
+}
+
 export interface ParseResult {
   rows: ParsedRow[];
   errors: { sourceRow: number; message: string }[];
+  /** Number of `skippedRows` other than the footer block. */
   skipped: number;
+  skippedRows: SkippedRow[];
   from: string | null;
   to: string | null;
   /** Balance after the chronologically last transaction, if the statement has a balance column. */
@@ -57,7 +79,7 @@ const SUMMARY_WORDS =
   /(opening\s*balance|closing\s*balance|statement\s*summary|total|grand\s*total|b\/f|c\/f|brought\s*forward|carried\s*forward|generated\s*on|page\s*\d|end\s*of\s*statement|\*{3,})/i;
 
 /** Everything after these markers is a summary block (totals, counts), never transactions. */
-const FOOTER_MARKER = /^(statement\s*summary|end\s*of\s*statement|\*+\s*end\s*of)/i;
+const FOOTER_MARKER = /^(statement\s*summary|end\s*of\s*(the\s*)?statement|\*+\s*end\s*of)/i;
 
 /** Dated rows that are statement furniture, not transactions (anchored to the narration start). */
 const SUMMARY_NARRATION =
@@ -110,7 +132,9 @@ function balanceOf(row: string[], m: ColumnMapping): number | null {
 export function parseGrid(grid: Grid, m: ColumnMapping): ParseResult {
   const rows: ParsedRow[] = [];
   const errors: ParseResult['errors'] = [];
-  let skipped = 0;
+  const skippedRows: SkippedRow[] = [];
+  const skip = (sourceRow: number, reason: RowSkipReason, text: string) =>
+    skippedRows.push({ sourceRow, reason, text: text.slice(0, 80) });
   const header = (grid[m.headerRow] ?? []).map((c) => c.trim().toLowerCase()).join('|');
   const usedCols = [m.dateCol, ...m.narrationCols, m.refCol, m.balanceCol, m.valueDateCol].filter(
     (x): x is number => x !== null,
@@ -124,8 +148,14 @@ export function parseGrid(grid: Grid, m: ColumnMapping): ParseResult {
       .filter(Boolean)
       .join(' ');
     if (!joined) continue; // blank line
-    if (row.map((c) => c.trim().toLowerCase()).join('|') === header) continue; // repeated page header
-    if (FOOTER_MARKER.test(joined)) break;
+    if (row.map((c) => c.trim().toLowerCase()).join('|') === header) {
+      skip(sourceRow, 'page_header', joined);
+      continue;
+    }
+    if (FOOTER_MARKER.test(joined)) {
+      skip(sourceRow, 'footer', joined); // and everything after it
+      break;
+    }
 
     const rawDate = cell(row, m.dateCol);
     const txnDate = parseStatementDate(rawDate, m.dateOrder);
@@ -144,14 +174,15 @@ export function parseGrid(grid: Grid, m: ColumnMapping): ParseResult {
         continue;
       }
       if (!amount || SUMMARY_WORDS.test(joined) || !usedCols.some((c) => cell(row, c))) {
-        skipped++;
+        skip(sourceRow, SUMMARY_WORDS.test(joined) ? 'summary' : 'not_a_transaction', joined);
         continue;
       }
       errors.push({ sourceRow, message: `Unrecognized date "${rawDate.slice(0, 30)}"` });
       continue;
     }
     if (!amount || SUMMARY_NARRATION.test(narration)) {
-      skipped++; // e.g. dated "Opening balance" / "Transaction total" rows
+      // e.g. dated "Opening balance" / "Transaction total" rows
+      skip(sourceRow, SUMMARY_NARRATION.test(narration) ? 'summary' : 'no_amount', joined);
       continue;
     }
     rows.push({
@@ -178,7 +209,8 @@ export function parseGrid(grid: Grid, m: ColumnMapping): ParseResult {
   return {
     rows,
     errors,
-    skipped,
+    skipped: skippedRows.filter((s) => s.reason !== 'footer' && s.reason !== 'page_header').length,
+    skippedRows,
     from: dates[0] ?? null,
     to: dates.at(-1) ?? null,
     closingBalancePaise: closing,

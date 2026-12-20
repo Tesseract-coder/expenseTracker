@@ -32,17 +32,17 @@ const MAX_NAME = 80;
 // Ordered: payment rails first (a UPI narration may contain the word "charges" in its remark),
 // then charges before ATM ("ATM WDL CHARGES" is a fee, not a withdrawal).
 const CHANNEL_PATTERNS: readonly (readonly [Channel, RegExp])[] = [
-  ['upi', /(?:^|[^A-Z])UPI(?:[^A-Z]|$)/],
+  ['upi', /(?:^|[^A-Z])UPI(?:[^A-Z]|RET|$)/],
   ['neft', /NEFT/],
   ['rtgs', /RTGS/],
   ['imps', /IMPS|(?:^|[^A-Z])MMT[/ -]/],
   ['nach', /NACH/],
   ['ach', /(?:^|[^A-Z])ACH(?:[^A-Z]|DR|CR|$)/],
   ['ecs', /(?:^|[^A-Z])ECS(?:[^A-Z]|$)/],
-  ['charges', /(?:^|[^A-Z])(?:CHARGES?|CHRGS?|CHGS?|FEES?|AMC|GST)(?:[^A-Z]|$)/],
+  ['charges', /(?:^|[^A-Z])(?:CHARGES?|CHRGS?|CHGS?|FEES?|AMC|GST|DCC)(?:[^A-Z]|$)/],
   ['atm', /(?:^|[^A-Z])(?:ATM|NWD|ATW|EAW)(?:[^A-Z]|$)|CASH W(?:DL|ITHDRAWAL)/],
   ['pos', /(?:^|[^A-Z])(?:POS|PCD)(?:[^A-Z]|$)/],
-  ['card', /ECOM PUR|(?:^|[^A-Z])ECOM(?:[^A-Z]|$)/],
+  ['card', /ECOM PUR|(?:^|[^A-Z])ECOM(?:[^A-Z]|$)|^(?:ME )?DC (?:SI|INTL)(?:[^A-Z]|$)/],
   [
     'interest',
     /INTEREST|(?:^|[^A-Z])INT\.? ?(?:PD|CR|PAID)(?:[^A-Z]|$)|(?:^|[^A-Z])SB INT(?:[^A-Z]|$)/,
@@ -74,7 +74,31 @@ const MARKER_SEGMENTS = new Set([
   'POS', 'ECOM', 'ECOM PUR', 'DEBIT', 'CREDIT', 'CHQ PAID', 'CHQ DEP', 'MICR CLG', 'CLG',
   'ACH D', 'ACH C', 'PAYMENT', 'PAY', 'PAYMENT FROM PHONE', 'COLLECT', 'NA', 'UPI LITE',
   'UPI INTENT', 'SENT USING PAYTM UPI', 'PAID VIA CRED', 'NO REMARKS', 'OK',
+  // IDFC FIRST (IMPS-OPM/…, IFT/…, BB/CHQ DEP/…) and HDFC fund transfers (FT-A2AINT01 - …)
+  'OPM', 'IFT', 'BB', 'FT', 'UPIRET',
 ]);
+
+/** Debit-card standing instruction prefix: "ME DC SI 416021XXXXXX1234 MERCHANT". */
+const DEBIT_CARD_PREFIX = /^(?:ME )?DC (?:SI|INTL)\b/;
+
+/**
+ * Dividend narrations carry the year ("TATA MOTORS LTD EQ DIV25 26", "BIRLASOFT FINDIV123",
+ * "NESCO LIMITED 67TH EQUITY DIV 2025 26"). Cut the name at the dividend marker so each company
+ * keeps one counterparty across years.
+ */
+const DIVIDEND_TAIL =
+  /(?:\s+(?:\d+(?:ST|ND|RD|TH)|FIN(?:AL|L)?|FNL|INT(?:ERIM)?|EQ(?:UITY)?|SPL|SPECIAL))*\s*(?:\d+(?:ST|ND|RD|TH))?(?:FIN(?:AL)?|FNL|INT(?:ERIM)?)?DIV(?:IDEND)?(?:\d|\s|$).*$/;
+
+/** True for dividend credits whose marker is glued to a year or name ("DIV25", "TCSFINDIV123"). */
+export function isDividendNarration(narration: string | null | undefined): boolean {
+  if (!narration || narration.includes('@')) return false;
+  const upper = narration.toUpperCase();
+  return !/(?:^|[^A-Z])UPI/.test(upper) && /DIV(?:IDEND)?(?:\d|\s|-|$)/.test(upper);
+}
+
+/** Salary credits named by month ("SAL FOR APR 26") → one stable payee. */
+const SALARY_FOR_MONTH =
+  /^SAL(?:ARY)?(?: FOR)? (?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)/;
 
 /** Words dropped inside a segment (rail prefixes glued to names). */
 // prettier-ignore
@@ -117,6 +141,8 @@ const isRefWord = (w: string) => {
   }
   return digits === w.length || (digits >= 5 && w.length >= 6);
 };
+/** HDFC fund-transfer product codes ("FT-A2AINT01 - …"). */
+const isTransferCode = (w: string) => w.startsWith('A2A') && /\d/.test(w);
 const isMasked = (w: string) => w.includes('XX') && /\d/.test(w);
 const PUNCT = new Set(['.', ',', ';', '(', ')', '#', "'", '"']);
 const isIfsc = (w: string) =>
@@ -139,7 +165,8 @@ function cleanSegment(segment: string): string[] {
   const out: string[] = [];
   for (const raw of segment.split(' ')) {
     const w = trimPunct(raw);
-    if (!w || MARKER_WORDS.has(w) || isRefWord(w) || isMasked(w) || isIfsc(w)) continue;
+    if (!w || MARKER_WORDS.has(w) || isRefWord(w) || isMasked(w) || isIfsc(w) || isTransferCode(w))
+      continue;
     out.push(w);
   }
   return out;
@@ -189,6 +216,18 @@ export function normalizeNarration(
 
   // Segment, remembering which side of the VPA each segment sits on.
   let working = upper.includes('(') ? upper.replace(/\([^)]*\)/g, ' ') : upper;
+  if (SALARY_FOR_MONTH.test(working)) working = 'SALARY';
+  else if (channel === 'card') working = working.replace(DEBIT_CARD_PREFIX, '');
+  if (!vpaMatch && working.includes('DIV')) {
+    // Only the first segment names the company ("ACH C- TCSFINDIV1234-…" keeps its rail prefix).
+    working = working
+      .split(/([/*|:-])/)
+      .map((seg) => {
+        // A bare "FINAL DIV25 26" leaves no name: the segment is dropped.
+        return seg.replace(DIVIDEND_TAIL, '');
+      })
+      .join('');
+  }
   if (vpaMatch) working = working.replace(vpaMatch[0].toUpperCase(), '/\u0001/');
   const segments: { words: string[]; afterVpa: boolean; raw: string }[] = [];
   let afterVpa = false;

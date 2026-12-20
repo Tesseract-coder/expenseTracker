@@ -68,6 +68,7 @@
   ],
   "errors": [],
   "skipped": 0,
+  "skippedRows": [],
   "from": "2026-10-01",
   "to": "2026-10-15",
   "closingBalancePaise": 8729755

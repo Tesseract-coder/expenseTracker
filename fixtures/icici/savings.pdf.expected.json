@@ -58,6 +58,13 @@
   ],
   "errors": [],
   "skipped": 1,
+  "skippedRows": [
+    {
+      "sourceRow": 9,
+      "reason": "not_a_transaction",
+      "text": "This is a system-generated statement."
+    }
+  ],
   "from": "2026-10-01",
   "to": "2026-10-18",
   "closingBalancePaise": 12654300

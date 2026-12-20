@@ -15,7 +15,7 @@ import {
   upload,
 } from './helpers';
 
-const { hdfcSavings, hdfcCard } = env.TEST_FIXTURES;
+const { hdfcSavings, hdfcCard, hdfcLegacy, idfcSavings } = env.TEST_FIXTURES;
 
 async function account(name: string, extra: Record<string, unknown> = {}) {
   const res = await postJson('/api/accounts', {
@@ -37,53 +37,57 @@ beforeEach(async () => {
 });
 
 describe('upload', () => {
-  it('stores the original file privately in R2 and records the import', async () => {
-    const res = await upload(hdfc, 'Statement Oct.csv', 'Date,Narration\n01/10/26,X\n');
+  it('records the import from file metadata and stores no file', async () => {
+    const res = await upload(hdfc, 'Statement Oct.xlsx', 'Date,Narration\n01/10/26,X\n');
     expect(res.status).toBe(201);
     const list = (await getJson('/api/imports')).body.imports;
     expect(list[0]).toMatchObject({
       id: res.body.importId,
-      fileName: 'Statement Oct.csv',
+      fileName: 'Statement Oct.xlsx',
       status: 'uploaded',
+      hasFile: false,
     });
-
-    const keys = (await env.STATEMENTS.list({ prefix: 'u/' })).objects.map((o) => o.key);
-    expect(keys).toHaveLength(1);
-    expect(keys[0]).toMatch(new RegExp(`/imports/${res.body.importId}/[0-9a-f]{64}\\.csv$`));
+    expect((await env.STATEMENTS.list({ prefix: 'u/' })).objects).toEqual([]);
+    const file = await createApp().request(
+      `http://localhost/api/imports/${res.body.importId}/file`,
+      {},
+      devEnv(),
+    );
+    expect(file.status).toBe(404);
   });
 
-  it('serves the original file back as an attachment', async () => {
+  it('still serves originals stored by older versions', async () => {
     const res = await upload(hdfc, 'oct.csv', 'hello,world\n');
+    const key = `u/legacy/${res.body.importId}.csv`;
+    await env.STATEMENTS.put(key, 'hello,world\n', { httpMetadata: { contentType: 'text/csv' } });
+    await env.DB.prepare('update imports set r2_key = ? where id = ?')
+      .bind(key, res.body.importId)
+      .run();
+    expect((await getJson('/api/imports')).body.imports[0].hasFile).toBe(true);
     const file = await createApp().request(
       `http://localhost/api/imports/${res.body.importId}/file`,
       {},
       devEnv(),
     );
     expect(file.headers.get('content-disposition')).toBe('attachment; filename="oct.csv"');
-    // The stored content type comes from the extension, not from what the client claimed.
-    expect(file.headers.get('content-type')).toBe('text/csv');
     expect(await file.text()).toBe('hello,world\n');
-  });
-
-  it('accepts PDF statements (still encrypted; the password never reaches the server)', async () => {
-    const res = await upload(hdfc, 'statement.pdf', '%PDF-1.4 encrypted bytes');
-    expect(res.status).toBe(201);
-    const file = await createApp().request(
-      `http://localhost/api/imports/${res.body.importId}/file`,
-      {},
-      devEnv(),
-    );
-    expect(file.headers.get('content-type')).toBe('application/pdf');
   });
 
   it.each([
     ['unsupported type', 'statement.docx', 'x', 'unsupported_file'],
-    ['fake PDF', 'statement.pdf', '<html>', 'unsupported_file'],
     ['empty file', 'statement.csv', '', 'empty_file'],
   ])('rejects %s', async (_n, name, content, code) => {
     const res = await upload(hdfc, name, content);
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe(code);
+  });
+
+  it('rejects oversized files and malformed hashes', async () => {
+    const base = { accountId: hdfc, fileName: 'a.xlsx', sha256: 'a'.repeat(64) };
+    const big = await postJson('/api/imports', { ...base, fileSize: 6 * 1024 * 1024 });
+    expect(big.status).toBe(413);
+    const bad = await postJson('/api/imports', { ...base, fileSize: 10, sha256: 'not-a-hash' });
+    expect(bad.status).toBe(400);
   });
 
   it('rejects unknown accounts', async () => {
@@ -221,6 +225,68 @@ describe('preview + commit', () => {
       code: 'validation_error',
       message: 'No transactions found in this file',
     });
+  });
+});
+
+describe('Excel statements (IDFC FIRST .xlsx, HDFC legacy .xls)', () => {
+  const sum = (rows: any[], dir: 'in' | 'out') =>
+    rows.filter((r) => r.direction === dir).reduce((acc, r) => acc + r.amountPaise, 0);
+
+  it('imports every row, keeps identical rows, and a re-upload adds nothing', async () => {
+    const idfc = await account('IDFC Savings', { bank: 'other', openingBalancePaise: 4825050 });
+    const first = await importRows(idfc, idfcSavings, {}, 'idfc-file-bytes');
+    expect(first.commit).toMatchObject({ inserted: idfcSavings.length, skippedDuplicates: 0 });
+    const txns = (await getJson(`/api/transactions?importId=${first.id}&limit=100`)).body
+      .transactions;
+    expect(txns.filter((t: any) => t.amountPaise === 4000)).toHaveLength(2);
+    expect(sum(txns, 'out')).toBe(sum(idfcSavings, 'out'));
+    expect(sum(txns, 'in')).toBe(sum(idfcSavings, 'in'));
+
+    // Same statement downloaded again (different bytes, same rows).
+    const again = await importRows(idfc, idfcSavings, {}, 'idfc-file-bytes-redownloaded');
+    expect(again.preview.summary).toMatchObject({ new: 0, duplicate: idfcSavings.length });
+    expect(again.commit).toMatchObject({ inserted: 0, skippedDuplicates: idfcSavings.length });
+    // Byte-identical file: also warned up front.
+    expect(
+      (await upload(idfc, 'statement.csv', 'idfc-file-bytes')).body.duplicateOf,
+    ).not.toBeNull();
+  });
+
+  it('saves categories picked in the preview as manual and remembers them for the payee', async () => {
+    const ids = await categoryIdBySlug();
+    const up = await upload(hdfc, 'legacy.xls', 'legacy-bytes');
+    const id = up.body.importId as string;
+    const preview = (await postJson(`/api/imports/${id}/preview`, previewBody(hdfcLegacy))).body;
+    const ft = preview.rows.find((r: any) => r.narration.includes('SAMPLE WORKS'));
+    expect(ft.payee).toBe('Sample Works');
+    const commit = await postJson(`/api/imports/${id}/commit`, {
+      categoryOverrides: [{ index: ft.index, categoryId: ids.freelance }],
+    });
+    expect(commit.status).toBe(200);
+    const picked = ids.freelance;
+    const txns = (await getJson(`/api/transactions?importId=${id}&limit=100`)).body.transactions;
+    expect(txns.find((t: any) => t.rawNarration.includes('SAMPLE WORKS'))).toMatchObject({
+      categoryId: picked,
+      categorizedBy: 'manual',
+    });
+
+    // Next statement: the same payee is categorized from the learned label.
+    const next = await importRows(hdfc, [
+      { ...hdfcLegacy[5], txnDate: '2026-11-07', sourceRow: 1, refNo: null },
+    ]);
+    const [row] = (await getJson(`/api/transactions?importId=${next.id}`)).body.transactions;
+    expect(row).toMatchObject({ categoryId: picked, categorizedBy: 'learned' });
+  });
+
+  it('rejects unknown categories and leaves the import committable', async () => {
+    const up = await upload(hdfc, 'legacy.xls', 'legacy-bytes-2');
+    const id = up.body.importId as string;
+    await postJson(`/api/imports/${id}/preview`, previewBody(hdfcLegacy));
+    const bad = await postJson(`/api/imports/${id}/commit`, {
+      categoryOverrides: [{ index: 0, categoryId: 'nope' }],
+    });
+    expect(bad.status).toBe(404);
+    expect((await postJson(`/api/imports/${id}/commit`, {})).status).toBe(200);
   });
 });
 

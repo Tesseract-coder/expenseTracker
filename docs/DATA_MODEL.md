@@ -198,22 +198,22 @@ Unique: `(user_id, counterparty_id, IFNULL(direction,'*'), IFNULL(account_id,'*'
 
 ### imports
 
-| col                                                                     | type                                      | notes                                                          |
-| ----------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
-| id, user_id                                                             | TEXT                                      |                                                                |
-| account_id                                                              | TEXT FK accounts                          |                                                                |
-| source                                                                  | TEXT                                      | `file\|sms\|email`                                             |
-| r2_key                                                                  | TEXT NULL                                 |                                                                |
-| file_name                                                               | TEXT, file_sha256 TEXT, file_size INTEGER |                                                                |
-| parser_profile_id                                                       | TEXT NULL                                 | built-in key or user profile id                                |
-| status                                                                  | TEXT CHECK                                | `uploaded\|previewed\|committing\|committed\|failed\|reverted` |
-| rows_parsed, rows_new, rows_duplicate, rows_near_duplicate, rows_failed | INTEGER                                   |                                                                |
-| statement_from, statement_to                                            | TEXT NULL                                 |                                                                |
-| statement_closing_balance_paise                                         | INTEGER NULL                              | for reconciliation                                             |
-| error                                                                   | TEXT NULL                                 | sanitized message, no row content                              |
-| created_at, committed_at                                                | INTEGER                                   |                                                                |
+| col                                                                     | type                                      | notes                                                                |
+| ----------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| id, user_id                                                             | TEXT                                      |                                                                      |
+| account_id                                                              | TEXT FK accounts                          |                                                                      |
+| source                                                                  | TEXT                                      | `file\|sms\|email`                                                   |
+| r2_key                                                                  | TEXT NULL                                 | only imports before 2026-12-20 have one (files are no longer stored) |
+| file_name                                                               | TEXT, file_sha256 TEXT, file_size INTEGER |                                                                      |
+| parser_profile_id                                                       | TEXT NULL                                 | built-in key or user profile id                                      |
+| status                                                                  | TEXT CHECK                                | `uploaded\|previewed\|committing\|committed\|failed\|reverted`       |
+| rows_parsed, rows_new, rows_duplicate, rows_near_duplicate, rows_failed | INTEGER                                   |                                                                      |
+| statement_from, statement_to                                            | TEXT NULL                                 |                                                                      |
+| statement_closing_balance_paise                                         | INTEGER NULL                              | for reconciliation                                                   |
+| error                                                                   | TEXT NULL                                 | sanitized message, no row content                                    |
+| created_at, committed_at                                                | INTEGER                                   |                                                                      |
 
-"Revert import" deletes its transactions (with audit), keeping the file. SMS-paste imports (`source = sms`) have no R2 file; each alert e-mail creates a committed `email` import per matched account.
+"Revert import" deletes its transactions (with audit), keeping any stored file. SMS-paste imports (`source = sms`) have no R2 file; each alert e-mail creates a committed `email` import per matched account.
 
 ### parser_profiles
 
@@ -326,4 +326,5 @@ fingerprint = 'f1' + murmur3_x86_128_hex(
 - 2026-11-02 (Phase 3): no schema change. Imports now set `channel`, `vpa`, `ifsc_prefix`, `counterparty_id`, `rule_id`/`learned_label_id`, `confidence` and `categorization_reason`, and fill `ref_no` from the narration when the statement has no ref column. An accepted ATM transfer adds a Cash-account `in` leg with fingerprint `atm:<bank row fingerprint>` and the same `import_id`/`transfer_group_id`. A `categorized_by='keyword'` reason of `keyword:channel:<ch>` means a channel fallback (ATM, interest, charges).
 - 2026-11-01 (Phase 1): every user gets a seeded **Cash** account on first login. Manual transactions have `channel = NULL`, `source = 'manual'`, `categorized_by = 'manual'` (or `'none'` → Uncategorized). Balances count only transactions dated on/after `opening_balance_date`. Category merge drops source budgets that collide with a target budget for the same month. Recategorizations write `audit_log` rows (`recategorize`); deletes write full snapshots (`delete_txn`) for undo.
 - 2026-11-02 (Phase 5): migration `0004` adds `transactions.ai_confidence`. Pasted SMS rows have `source = 'sms'`, `status = 'confirmed'`; e-mail alert rows `source = 'email'`, `status = 'needs_review'`. A later statement row that near-duplicates an alert row overwrites its narration, ref, balance, channel and VPA and confirms it (fingerprint and id are kept). AI-applied categories use `categorized_by = 'ai'`, reason `ai:suggested`, audit action `ai_categorize`.
+- 2026-12-20 (Excel import): no schema change. New file imports store no statement file (`r2_key = null`, `file_sha256` from the browser); the import DTO gains `hasFile`. Preview picks are saved with `categorized_by = 'manual'` and upsert `learned_labels` (direction-scoped, `account_id = null`). IDFC FIRST accounts use `bank = 'other'`.
 - 2026-11-06 (Phase 6): migration `0005` creates `transactions_user_date_created_idx (user_id, txn_date, created_at, id)` and then drops `transactions_user_date_idx`, which the new index covers. Imports accept `.pdf` (`imports.file_name` / R2 key keep the extension). Backup/restore (§7) uses no new tables; its in-progress marker is the `restore_state` setting.

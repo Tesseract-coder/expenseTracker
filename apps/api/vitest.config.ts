@@ -14,6 +14,8 @@ export default defineConfig(async () => {
   const fixtures = {
     hdfcSavings: golden('hdfc/savings.expected.json'),
     hdfcCard: golden('hdfc/credit-card.expected.json'),
+    hdfcLegacy: golden('hdfc/savings-legacy.expected.json'),
+    idfcSavings: golden('idfc/savings.expected.json'),
   };
 
   return {

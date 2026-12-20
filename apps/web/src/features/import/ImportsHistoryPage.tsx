@@ -83,7 +83,7 @@ export function ImportsHistoryPage() {
                       View
                     </Link>
                   )}
-                  {i.source === 'file' && (
+                  {i.hasFile && (
                     <a
                       href={`/api/imports/${i.id}/file`}
                       className="inline-flex min-h-11 items-center gap-1 text-sm text-primary"

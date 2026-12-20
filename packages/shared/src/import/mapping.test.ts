@@ -77,6 +77,7 @@ describe('parseGrid', () => {
       rows: [],
       errors: [],
       skipped: 0,
+      skippedRows: [],
       from: null,
       to: null,
       closingBalancePaise: null,
@@ -91,6 +92,41 @@ describe('parseGrid', () => {
       base,
     );
     expect(r).toMatchObject({ rows: [], skipped: 2, errors: [] });
+    expect(r.skippedRows).toEqual([
+      { sourceRow: 2, reason: 'summary', text: '01/10/2026 Opening balance' },
+      { sourceRow: 4, reason: 'summary', text: 'Total -100' },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'dated row without an amount',
+      row: ['02/10/2026', 'Cheque returned', ''],
+      reason: 'no_amount',
+    },
+    { name: 'amount with no date or text', row: ['', '', '50'], reason: 'not_a_transaction' },
+    { name: 'repeated page header', row: ['Date', 'Desc', 'Amount'], reason: 'page_header' },
+    { name: 'footer block', row: ['Statement Summary', '', ''], reason: 'footer' },
+  ])('reports a skipped $name with reason $reason', ({ row, reason }) => {
+    const r = parseGrid([['Date', 'Desc', 'Amount'], ['01/10/2026', 'Tea', '-20'], row], base);
+    expect(r.rows).toHaveLength(1);
+    expect(r.skippedRows).toEqual([expect.objectContaining({ sourceRow: 3, reason })]);
+    // Page headers and the footer are statement furniture, not counted as skipped data rows.
+    expect(r.skipped).toBe(reason === 'page_header' || reason === 'footer' ? 0 : 1);
+  });
+
+  it('stops at the footer and reports only the marker row', () => {
+    const r = parseGrid(
+      [
+        ['Date', 'Desc', 'Amount'],
+        ['01/10/2026', 'Tea', '-20'],
+        ['End of statement', '', ''],
+        ['01/10/2026', 'Not a txn', '-5'],
+      ],
+      base,
+    );
+    expect(r.rows).toHaveLength(1);
+    expect(r.skippedRows.map((s) => s.reason)).toEqual(['footer']);
   });
 
   it('validates mappings', () => {
