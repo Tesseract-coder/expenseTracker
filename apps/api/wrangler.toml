@@ -83,8 +83,8 @@ preview_urls = false        # version previews would share prod bindings — kee
 [env.production.vars]
 APP_ENV = "production"
 AUTH_MODE = "access"
-ACCESS_TEAM_DOMAIN = "REPLACE_ME.cloudflareaccess.com"
-ACCESS_AUD = "REPLACE_ME_PRODUCTION_AUD"
+ACCESS_TEAM_DOMAIN = "damp-rain-6411.cloudflareaccess.com"
+ACCESS_AUD = "30c776273244390cd6c3f2559d46f32e831736429f95e4a17d5b195e703691ed"
 ASYNC_MODE = "inline"
 AI_ENABLED = "false"
 APP_VERSION = "production"
