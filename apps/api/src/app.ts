@@ -16,6 +16,7 @@ import {
   learnedLabelRoutes,
   ruleRoutes,
 } from './routes/categorization';
+import { authRoutes } from './routes/auth';
 import { healthRoutes } from './routes/health';
 import { importRoutes, parserProfileRoutes } from './routes/imports';
 import { meRoutes } from './routes/me';
@@ -56,6 +57,7 @@ export function createApp(deps: AppDeps = {}) {
     .use(sameOrigin)
     .use(accessAuth(deps.jwksProvider))
     .route('/health', healthRoutes)
+    .route('/auth', authRoutes)
     .route('/me', meRoutes)
     .route('/accounts', accountRoutes)
     .route('/categories', categoryRoutes)

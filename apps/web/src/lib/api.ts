@@ -13,6 +13,18 @@ export class ApiRequestError extends Error {
   }
 }
 
+/**
+ * Cloudflare Access answers an expired session with a redirect to its login page on another
+ * origin, which `fetch` can't follow (the browser reports only "Failed to fetch"). The service
+ * worker serves the app shell from cache, so a plain reload would never reach Access either.
+ * Navigate through `/api/auth/return` instead: it is never served by the service worker, so Access
+ * shows its login, then the Worker sends the user back to where they were.
+ */
+export function signInAgain() {
+  const here = window.location.pathname + window.location.search;
+  window.location.assign(`/api/auth/return?to=${encodeURIComponent(here)}`);
+}
+
 async function request<T extends z.ZodType>(
   method: string,
   path: string,
@@ -20,15 +32,34 @@ async function request<T extends z.ZodType>(
   body?: unknown,
 ): Promise<z.infer<T>> {
   const isForm = body instanceof FormData;
-  const res = await fetch(`/api${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers: {
-      accept: 'application/json',
-      ...(body === undefined || isForm ? {} : { 'content-type': 'application/json' }),
-    },
-    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      credentials: 'same-origin',
+      // The API never redirects; a redirect means Access wants a fresh sign-in.
+      redirect: 'manual',
+      headers: {
+        accept: 'application/json',
+        ...(body === undefined || isForm ? {} : { 'content-type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiRequestError(
+      0,
+      'network_error',
+      "Couldn't reach Kharcha. Check your connection and try again.",
+    );
+  }
+  if (res.type === 'opaqueredirect') {
+    signInAgain();
+    throw new ApiRequestError(
+      401,
+      'session_expired',
+      'Your sign-in has expired. Taking you to the sign-in page…',
+    );
+  }
   const json: unknown = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) {
     const parsed = apiErrorSchema.safeParse(json);

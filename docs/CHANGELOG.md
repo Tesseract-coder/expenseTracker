@@ -1,5 +1,9 @@
 # Changelog
 
+## Expired sign-in no longer shows "Failed to fetch" (2026-12-25)
+
+- When the Cloudflare Access session expires, API calls are redirected to the Access login on another origin, which `fetch` can't follow, and the service worker kept serving the cached page without ever passing Access. The API client now uses `redirect: 'manual'`, recognises the redirect and navigates through the new `GET /api/auth/return?to=<path>` (never served by the service worker), so Access shows its login and the user lands back on the same page. Network failures get a readable message instead of "Failed to fetch".
+
 ## No R2 (2026-12-20)
 
 - **Fix: quick swipes on list rows were sometimes ignored.** The release handler read the drag offset from the last render, so on a slow device (or CI runner) a fast flick could look shorter than it was. It now reads a live ref (`useRowGestures`), with a test that dispatches the gesture without re-renders. This was the flaky `categorize.spec.ts` swipe E2E that kept CI red since November.

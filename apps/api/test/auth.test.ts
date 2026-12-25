@@ -116,3 +116,37 @@ describe('dev auth bypass', () => {
     expect(res.status).toBe(500);
   });
 });
+
+describe('sign-in return hop (/api/auth/return)', () => {
+  const back = async (to: string | null) => {
+    const res = await createApp().request(
+      `http://localhost/api/auth/return${to === null ? '' : `?to=${encodeURIComponent(to)}`}`,
+      { redirect: 'manual' },
+      devEnv(),
+    );
+    return { status: res.status, location: res.headers.get('location') };
+  };
+
+  it.each([
+    ['/import', '/import'],
+    ['/transactions?q=swiggy&kind=want', '/transactions?q=swiggy&kind=want'],
+    [null, '/'],
+    ['https://evil.example/', '/'],
+    ['//evil.example/', '/'],
+    ['/\\evil.example', '/'],
+    ['/api/backup?table=transactions', '/'],
+    ['/api', '/'],
+    ['import', '/'],
+  ])('sends %s back to %s', async (to, location) => {
+    expect(await back(to)).toEqual({ status: 302, location });
+  });
+
+  it('is behind Access like every other route', async () => {
+    const res = await appWith(keys.jwks).request(
+      `${PROD_URL}/api/auth/return?to=/import`,
+      { redirect: 'manual' },
+      accessEnv(),
+    );
+    expect(res.status).toBe(401);
+  });
+});
