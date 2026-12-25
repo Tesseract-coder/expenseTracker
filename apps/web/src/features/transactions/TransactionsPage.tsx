@@ -232,7 +232,7 @@ export function TransactionsPage() {
           )}
         </EmptyState>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="stagger flex flex-col gap-4">
           {days.map((d) => (
             // content-visibility lets the browser skip layout/paint of days scrolled far away,
             // so a long infinite list (10k+ rows) stays smooth on phones.

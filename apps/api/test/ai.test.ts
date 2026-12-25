@@ -85,7 +85,7 @@ describe('AI suggestions', () => {
     const put = await patchJson('/api/settings', { aiAutoApply: true });
     expect(put.body.settings.aiAutoApply).toBe(true);
 
-    const hi = await uncategorized('QWERTY FOODS');
+    const hi = await uncategorized('QWERTY EATERY');
     const lo = await uncategorized('OTHER THING', 12300);
     const ai = fakeAi((p) => ({
       results: [

@@ -95,8 +95,11 @@ test.describe('manual transactions', () => {
       category: 'Salary',
       note: `pay ${id}`,
     });
+    // The local DB is shared across runs, so the searched amount must be unique to this run.
+    const rupees = 100 + (Date.now() % 9_000);
+    const amount = `${rupees}.${String(Date.now() % 97).padStart(2, '0')}`;
     await addTransaction(page, {
-      amount: '321.75',
+      amount,
       account,
       category: 'Food delivery',
       note: `food ${id}`,
@@ -111,7 +114,7 @@ test.describe('manual transactions', () => {
     );
 
     await page.goto('/transactions');
-    await page.getByLabel('Search transactions').fill('321.75');
+    await page.getByLabel('Search transactions').fill(amount);
     await expect(page.getByRole('button', { name: new RegExp(`food ${id}`) })).toBeVisible();
   });
 });

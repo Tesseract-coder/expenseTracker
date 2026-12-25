@@ -113,13 +113,31 @@ const CASES: [string, 'in' | 'out', string | null, AccountType?][] = [
   ['PAYMENT RECEIVED, THANK YOU', 'in', 'cc_bill_payment', 'credit_card'],
   ['BBPS PAYMENT RECEIVED', 'in', 'cc_bill_payment', 'credit_card'],
   ['IMPS-427511112222-SELF-HDFC XX1234', 'out', 'self_transfer'],
+  // ---- Generic words in shop names (no brand needed)
+  ['UPI-SAMPLE CHAIWALA-*********AMPL@PTYS-YESB0PTMUPI-612345678902-UPI', 'out', 'restaurants'],
+  ['UPI-ANNAPURNA FOODS-annapurna@okaxis-UTIB0000123-612345678906-UPI', 'out', 'restaurants'],
+  ['UPI-KRISHNA SWEETS MART-krishna@okicici-ICIC0001234-612345678907-UPI', 'out', 'restaurants'],
+  ['UPI-SHREE GANESH SUPERMART-ganesh@ybl-YESB0YBLUPI-612345678908-UPI', 'out', 'grocery'],
+  ['UPI-GOKUL DAIRY-gokuldairy@oksbi-SBIN0001234-612345678909-UPI', 'out', 'grocery'],
+  ['UPI-NEW FOOD MART-newfood@ybl-YESB0YBLUPI-612345678910-UPI', 'out', 'grocery'],
+  ['UPI-NEETA TRAVELS-neeta@okaxis-UTIB0000123-612345678911-UPI', 'out', 'bus'],
+  ['UPI-CITY BUS SERVICE-citybus@ybl-YESB0YBLUPI-612345678912-UPI', 'out', 'bus'],
+  ['UPI-CENTRAL RAILWAYS-centralrail@sbi-SBIN0001234-612345678913-UPI', 'out', 'train'],
+  ['POS 412345XXXXXX1234 SAMPLE AIRWAYS', 'out', 'flight'],
+  ['UPI-METRO CITY TAXI-citytaxi@ybl-YESB0YBLUPI-612345678914-UPI', 'out', 'cab_auto'],
+  // Whole words only: "business", "martin" and "teacher" don't match bus / mart / tea.
+  ['UPI-SAMPLE BUSINESS SOLUTIONS-sbs@okaxis-UTIB0000123-612345678915-UPI', 'out', null],
+  ['NEFT CR-SBIN0001234-JOHN MARTIN-RENT', 'in', null],
+  ['UPI-SAMPLE TEACHER-teacher@ybl-YESB0YBLUPI-612345678916-UPI', 'out', null],
   ['UPI/P2A/427512340000/MOM/HDFC/mom@okhdfcbank/gift', 'in', 'gift_received'],
   ['UPI/P2A/427512340000/MOM/HDFC/mom@okhdfcbank/gift', 'out', 'gifts_given'],
   ['SPOTIFY PREMIUM', 'out', 'entertainment'],
   ['LIC OF INDIA PREMIUM', 'out', 'insurance_premium'],
   // Unknowns stay Uncategorized.
   ['TO TRANSFER-UPI/DR/427512345678/RAMESH K/SBIN/ramesh.k@okaxis/veg', 'out', null],
-  ['UPI/chaiwala@paytm/Payment/RAJU', 'out', null],
+  ['UPI/rajuk@paytm/Payment/RAJU', 'out', null],
+  // ...while a generic word in the VPA is enough (dictionary v2).
+  ['UPI/chaiwala@paytm/Payment/RAJU', 'out', 'restaurants'],
   // Direction filters: salary only inbound, petrol only outbound.
   ['SALARY ADVANCE RECOVERY', 'out', null],
   // Account-type filters: "payment received" means a card bill payment only on a card.

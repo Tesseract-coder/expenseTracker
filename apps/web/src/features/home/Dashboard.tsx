@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Info } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link } from 'react-router';
+import { DRILL_DOWN } from '@/app/navigation';
 import type { CategoryDto } from '@kharcha/shared';
 import { useCategories, useSummary } from '@/app/queries';
 import { ChartCard } from '@/components/charts/ChartCard';
@@ -49,22 +50,40 @@ export function Dashboard() {
   const period = usePeriod();
   const summary = useSummary(period.params);
   const { colors, byId } = useGroupColors();
+  const categories = useCategories();
+  const groupIdBySlug = useMemo(
+    () =>
+      new Map(
+        (categories.data ?? [])
+          .filter((c) => c.parentId === null && c.slug)
+          .map((c) => [c.slug as string, c.id]),
+      ),
+    [categories.data],
+  );
   const [open, setOpen] = useState<string | null>(null);
   const vs = VS_LABEL[period.kind];
   const s = summary.data;
   const t = s?.totals;
   const p = s?.previous ?? null;
 
-  const linkFor = (categoryIds: string) => {
-    const q = new URLSearchParams({ categoryIds, from: period.range.from, to: period.range.to });
+  const linkFor = (categoryIds?: string) => {
+    const q = new URLSearchParams({ from: period.range.from, to: period.range.to });
+    if (categoryIds) q.set('categoryIds', categoryIds);
     if (period.accountIds.length) q.set('accountIds', period.accountIds.join(','));
     return `/transactions?${q}`;
+  };
+  const groupLink = (slug: string) => {
+    const id = groupIdBySlug.get(slug);
+    return id ? linkFor(id) : undefined;
   };
 
   return (
     <section
       aria-label="Dashboard"
-      className={cn('flex flex-col gap-3', summary.isPlaceholderData && 'opacity-60')}
+      className={cn(
+        'stagger flex flex-col gap-3 transition-opacity',
+        summary.isPlaceholderData && 'opacity-60',
+      )}
     >
       <PeriodBar />
 
@@ -82,16 +101,19 @@ export function Dashboard() {
             <StatTile
               label="Income"
               paise={t.income}
+              to={groupLink('income')}
               delta={<Delta current={t.income} previous={p?.income} upIsGood vs={vs} />}
             />
             <StatTile
               label="Invested"
               paise={t.invested}
+              to={groupLink('investment')}
               delta={<Delta current={t.invested} previous={p?.invested} upIsGood vs={vs} />}
             />
             <StatTile
               label="Net savings"
               paise={t.netSavings}
+              to={linkFor()}
               delta={<Delta current={t.netSavings} previous={p?.netSavings} upIsGood vs={vs} />}
             />
             <StatTile
@@ -271,6 +293,7 @@ function GroupRow({
           {categories.map((c) => (
             <li key={c.categoryId}>
               <Link
+                state={DRILL_DOWN}
                 to={linkFor(c.categoryId)}
                 className="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm hover:bg-muted"
               >
@@ -283,6 +306,7 @@ function GroupRow({
           {group && (
             <li>
               <Link
+                state={DRILL_DOWN}
                 to={linkFor(group.id)}
                 className="flex min-h-11 items-center px-2 text-xs font-medium text-primary"
               >

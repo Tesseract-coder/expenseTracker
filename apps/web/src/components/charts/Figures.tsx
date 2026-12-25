@@ -3,10 +3,13 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
+  ChevronRight,
   CircleAlert,
   OctagonAlert,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
+import { DRILL_DOWN } from '@/app/navigation';
 import { Money } from '@/components/Money';
 import { Card } from '@/components/ui/card';
 import { formatPct } from '@/lib/format';
@@ -66,16 +69,28 @@ export function StatTile({
   text,
   delta,
   className,
+  to,
 }: {
   label: string;
   paise?: number;
   text?: string;
   delta?: ReactNode;
   className?: string;
+  /** Makes the tile a link (e.g. to the transactions behind the figure). */
+  to?: string;
 }) {
-  return (
-    <Card className={cn('flex min-w-0 flex-col gap-1 p-3', className)}>
-      <span className="text-xs text-muted-foreground">{label}</span>
+  const card = (
+    <Card
+      className={cn(
+        'flex h-full min-w-0 flex-col gap-1 p-3',
+        to && 'pressable group-hover:bg-muted/60',
+        className,
+      )}
+    >
+      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {to && <ChevronRight aria-hidden className="size-3.5 shrink-0" />}
+      </span>
       {paise !== undefined ? (
         <Money paise={paise} className="truncate text-lg font-semibold proportional-nums" />
       ) : (
@@ -85,6 +100,17 @@ export function StatTile({
       )}
       {delta}
     </Card>
+  );
+  if (!to) return card;
+  return (
+    <Link
+      to={to}
+      state={DRILL_DOWN}
+      aria-label={`${label}: see transactions`}
+      className="group rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      {card}
+    </Link>
   );
 }
 

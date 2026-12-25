@@ -136,6 +136,69 @@ body {
   user-select: none;
 }
 
+/* ---- Motion: short, subtle, and off for prefers-reduced-motion (rule below). */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes title-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@utility animate-page-in {
+  animation: page-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@utility animate-title-in {
+  animation: title-in 180ms ease-out both;
+}
+/* Children rise in one after another (first 8 only, so long lists don't wait). */
+@utility stagger {
+  & > * {
+    animation: item-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  & > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+  & > :nth-child(3) {
+    animation-delay: 80ms;
+  }
+  & > :nth-child(4) {
+    animation-delay: 120ms;
+  }
+  & > :nth-child(5) {
+    animation-delay: 160ms;
+  }
+  & > :nth-child(6) {
+    animation-delay: 200ms;
+  }
+  & > :nth-child(7) {
+    animation-delay: 240ms;
+  }
+  & > :nth-child(n + 8) {
+    animation-delay: 280ms;
+  }
+}
+/* Tap feedback for cards and buttons that navigate. */
+@utility pressable {
+  transition:
+    transform 120ms ease-out,
+    background-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

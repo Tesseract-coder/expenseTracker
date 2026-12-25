@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "notes": "Keyword \u2192 category slug. Matching is on whole words of the narration (and VPA). The longest matching keyword wins; ties go to the earlier entry. 'direction' omitted = both (an inbound match is a refund and nets off that category's spend). Entries with only 'channels' are fallbacks used when no keyword matches.",
+  "version": 2,
+  "notes": "Keyword → category slug. Matching is on whole words of the narration (and VPA). The longest matching keyword wins; ties go to the earlier entry. 'direction' omitted = both (an inbound match is a refund and nets off that category's spend). Entries with only 'channels' are fallbacks used when no keyword matches.",
   "entries": [
     {
       "category": "grocery",
@@ -36,7 +36,28 @@
         "licious",
         "freshtohome",
         "supermarket",
-        "kirana"
+        "kirana",
+        "mart",
+        "supermart",
+        "super mart",
+        "super market",
+        "hypermarket",
+        "dairy",
+        "milk",
+        "milk centre",
+        "provision",
+        "provisions",
+        "provision store",
+        "general store",
+        "general stores",
+        "kirana store",
+        "grocery",
+        "groceries",
+        "vegetable",
+        "vegetables",
+        "fruit",
+        "fruits",
+        "sabzi"
       ]
     },
     {
@@ -78,7 +99,42 @@
         "dineout",
         "eazydiner",
         "biryani",
-        "dhaba"
+        "dhaba",
+        "food",
+        "foods",
+        "food court",
+        "chai",
+        "chaiwala",
+        "chai wala",
+        "tea",
+        "tea stall",
+        "coffee",
+        "bakery",
+        "bakers",
+        "sweets",
+        "sweet mart",
+        "sweets mart",
+        "mithai",
+        "canteen",
+        "juice",
+        "juice centre",
+        "juice center",
+        "kitchen",
+        "snacks",
+        "tiffin",
+        "mess",
+        "pizza",
+        "burger",
+        "momos",
+        "vada pav",
+        "pav bhaji",
+        "dosa",
+        "idli",
+        "bhojanalaya",
+        "caterers",
+        "refreshments",
+        "ice cream",
+        "lassi"
       ]
     },
     {
@@ -212,17 +268,49 @@
         "cleartrip",
         "yatra",
         "easemytrip",
-        "ixigo"
+        "ixigo",
+        "flight",
+        "flights",
+        "airline",
+        "airlines",
+        "airways",
+        "airport",
+        "aviation"
       ],
       "confidence": 0.7
     },
     {
       "category": "train",
-      "keywords": ["irctc", "indian railway", "railway", "confirmtkt", "railyatri"]
+      "keywords": [
+        "irctc",
+        "indian railway",
+        "railway",
+        "confirmtkt",
+        "railyatri",
+        "train",
+        "trains",
+        "train ticket",
+        "rail",
+        "railways",
+        "indian railways"
+      ]
     },
     {
       "category": "bus",
-      "keywords": ["redbus", "abhibus", "zingbus", "intrcity", "msrtc", "ksrtc", "volvo bus"]
+      "keywords": [
+        "redbus",
+        "abhibus",
+        "zingbus",
+        "intrcity",
+        "msrtc",
+        "ksrtc",
+        "volvo bus",
+        "bus",
+        "buses",
+        "bus ticket",
+        "bus tickets",
+        "travels"
+      ]
     },
     {
       "category": "metro",
@@ -255,7 +343,11 @@
         "meru",
         "auto rickshaw",
         "quick ride",
-        "bike taxi"
+        "bike taxi",
+        "cab",
+        "cabs",
+        "taxi",
+        "autorickshaw"
       ]
     },
     {
@@ -533,7 +625,8 @@
         "dr lal",
         "thyrocare",
         "metropolis",
-        "dental"
+        "dental",
+        "medicos"
       ],
       "direction": "out"
     },

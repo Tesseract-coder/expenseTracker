@@ -27,13 +27,25 @@ function NavItem({ to, label, icon: Icon }: Item) {
         aria-label={label}
         className={({ isActive }) =>
           cn(
-            'flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium',
-            isActive ? 'text-primary' : 'text-muted-foreground',
+            'group flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors',
+            isActive ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
           )
         }
       >
-        <Icon aria-hidden className="size-5" />
-        <span>{label}</span>
+        {({ isActive }) => (
+          <>
+            {/* The active tab gets a pill behind its icon that grows in. */}
+            <span
+              className={cn(
+                'flex h-7 w-12 items-center justify-center rounded-full transition-[background-color,transform] duration-200 group-active:scale-90',
+                isActive ? 'bg-primary/12 scale-100' : 'scale-95 bg-transparent',
+              )}
+            >
+              <Icon aria-hidden className="size-5" />
+            </span>
+            <span>{label}</span>
+          </>
+        )}
       </NavLink>
     </li>
   );
@@ -55,7 +67,7 @@ export function BottomNav() {
             type="button"
             onClick={openAdd}
             aria-label="Add transaction"
-            className="-mt-5 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-4 ring-background"
+            className="pressable -mt-5 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-4 ring-background hover:shadow-xl"
           >
             <Plus aria-hidden className="size-7" />
           </button>

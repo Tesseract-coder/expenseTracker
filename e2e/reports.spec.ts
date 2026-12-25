@@ -57,11 +57,14 @@ test.describe('reports', () => {
     await expect(dash.getByText('Spent').locator('..')).toContainText('₹20,000.00');
     // Spend fell from ₹25,000 in February: 20% down, which is good.
     await expect(dash.getByText('Spent').locator('..')).toContainText('20% vs last month');
-    const tile = (label: string) => dash.getByText(label, { exact: true }).locator('..');
-    await expect(tile('Income')).toContainText('₹80,000.00');
-    await expect(tile('Invested')).toContainText('₹10,000.00');
-    await expect(tile('Net savings')).toContainText('₹60,000.00');
-    await expect(tile('Savings rate')).toContainText('75.0%');
+    // Income, Invested and Net savings open their transactions; Savings rate is a plain figure.
+    const link = (label: string) => dash.getByRole('link', { name: `${label}: see transactions` });
+    await expect(link('Income')).toContainText('₹80,000.00');
+    await expect(link('Invested')).toContainText('₹10,000.00');
+    await expect(link('Net savings')).toContainText('₹60,000.00');
+    await expect(dash.getByText('Savings rate', { exact: true }).locator('../..')).toContainText(
+      '75.0%',
+    );
 
     await dash.getByRole('button', { name: /Lifestyle/ }).click();
     const restaurants = dash.getByRole('link', { name: /Restaurants & dining/ });
@@ -69,6 +72,19 @@ test.describe('reports', () => {
     await restaurants.click();
     await expect(page).toHaveURL(/\/transactions\?.*categoryIds=/);
     await expect(page.getByRole('button', { name: /Cafe/ })).toHaveCount(2);
+
+    // Tiles drill down too, keeping the period and account.
+    await page.goto(`/?${q}`);
+    await link('Income').click();
+    await expect(page).toHaveURL(/\/transactions\?.*from=2031-03-01.*to=2031-03-31.*categoryIds=/);
+    await expect(page.getByRole('button', { name: /Acme/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Landlord/ })).toHaveCount(0);
+    // Sub-screens get a back button that returns to the dashboard.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/\?/);
+    await link('Invested').click();
+    await expect(page.getByRole('button', { name: /Groww/ })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Acme/ })).toHaveCount(0);
   });
 
   test('health, budgets and the printable report', async ({ page, request }, info) => {
