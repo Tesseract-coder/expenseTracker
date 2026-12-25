@@ -210,7 +210,9 @@ export function normalizeNarration(
   const channel = detectChannel(upper, accountType);
 
   const vpaMatch = text.includes('@') ? VPA_RE.exec(text) : null;
-  const vpa = vpaMatch ? vpaMatch[0].toLowerCase() : null;
+  // Banks mask VPAs ("*********AGTJ@PTYS"): the visible tail isn't an identity, so it's no VPA.
+  const masked = vpaMatch !== null && text[vpaMatch.index - 1] === '*';
+  const vpa = vpaMatch && !masked ? vpaMatch[0].toLowerCase() : null;
   const ifsc = IFSC_RE.exec(upper)?.[1] ?? null;
   const refNo = RRN_RE.exec(upper)?.[1] ?? UTR_RE.exec(upper)?.[1] ?? null;
 
@@ -261,13 +263,16 @@ export function normalizeNarration(
       const words = trimNoise(stripTrailing(pick.words));
       payeeWords = meaningful(words) ? words : null;
       remark = named.find((s) => s !== pick && s.afterVpa === pick.afterVpa)?.raw ?? null;
-      if (vpa && !pick.afterVpa) remark = named.find((s) => s.afterVpa)?.raw ?? remark;
+      if (vpaMatch && !pick.afterVpa) remark = named.find((s) => s.afterVpa)?.raw ?? remark;
     }
   }
 
   const payee = payeeWords ? titleCase(payeeWords).slice(0, MAX_NAME) : null;
   const vpaLocal = vpa?.split('@')[0] ?? '';
-  const useVpa = vpa !== null && !GATEWAY_VPA_LOCALS.has(vpaLocal) && !NO_COUNTERPARTY.has(channel);
+  // A shop has several Paytm QR codes (paytmqr…@ptys), so a named QR payment keys by the name.
+  const namedQr = payee !== null && vpaLocal.startsWith('paytmqr');
+  const useVpa =
+    vpa !== null && !GATEWAY_VPA_LOCALS.has(vpaLocal) && !namedQr && !NO_COUNTERPARTY.has(channel);
   let key: string | null = null;
   if (useVpa) key = vpa;
   else if (payee) {

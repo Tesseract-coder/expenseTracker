@@ -1,5 +1,9 @@
 # Changelog
 
+## One payee per shop, whatever UPI ID it used (2026-12-25)
+
+- **Masked VPAs** (`*********AGTJ@PTYS`, as HDFC prints them since late 2026) no longer count as an identity: the payee is keyed by name and `vpa` is left empty. **Paytm QR VPAs** (`paytmqr…`) key by the shop's name too, because one shop uses several QR codes. Before this, one shop could be split across several payees, so "all past + future" labelled only some of its rows.
+
 ## Expired sign-in no longer shows "Failed to fetch" (2026-12-25)
 
 - When the Cloudflare Access session expires, API calls are redirected to the Access login on another origin, which `fetch` can't follow, and the service worker kept serving the cached page without ever passing Access. The API client now uses `redirect: 'manual'`, recognises the redirect and navigates through the new `GET /api/auth/return?to=<path>` (never served by the service worker), so Access shows its login and the user lands back on the same page. Network failures get a readable message instead of "Failed to fetch".

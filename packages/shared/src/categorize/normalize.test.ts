@@ -223,6 +223,33 @@ const CASES: Row[] = [
   ['ACH C- SAMPLE1STINTDIV12345678-1234567', { channel: 'ach', payee: 'Sample', key: 'sample' }],
   ['ACH C- AWL FNL DIV 2025 26-123456', { channel: 'ach', payee: 'Awl', key: 'awl' }],
   ['ACH C- FINAL DIV25 26-123456', { channel: 'ach', payee: null, key: null }],
+  // ---- One shop, many UPI IDs: masked VPAs and Paytm QR codes key by the shop's name
+  [
+    'UPI-SAMPLE CHAIWALA-PAYTMQR6SAMPL@PTYS-YESB0PTMUPI-612345678901-UPI',
+    { channel: 'upi', payee: 'Sample Chaiwala', key: 'sample chaiwala', vpa: 'paytmqr6sampl@ptys' },
+  ],
+  [
+    'UPI-SAMPLE CHAIWALA-*********AMPL@PTYS-YESB0PTMUPI-612345678902-UPI',
+    { channel: 'upi', payee: 'Sample Chaiwala', key: 'sample chaiwala', vpa: null },
+  ],
+  [
+    'UPI-SAMPLE CHAIWALA-*********EDGC@PTY-YESB0MCHUPI-612345678903-UPI',
+    { channel: 'upi', payee: 'Sample Chaiwala', key: 'sample chaiwala', vpa: null },
+  ],
+  // A masked VPA with no name leaves nothing to key by...
+  [
+    'UPI-*********EDGC@PTY-YESB0MCHUPI-612345678904-UPI',
+    { channel: 'upi', payee: null, key: null },
+  ],
+  // ...a nameless QR keeps its VPA, and personal VPAs stay the identity.
+  [
+    'UPI-PAYTMQR6SAMPL@PTYS-YESB0PTMUPI-612345678905-UPI',
+    { channel: 'upi', payee: 'paytmqr6sampl@ptys', key: 'paytmqr6sampl@ptys' },
+  ],
+  [
+    'UPI-RAVI KUMAR-ravikumar@okaxis-UTIB0000123-612345678906-UPI',
+    { channel: 'upi', payee: 'Ravi Kumar', key: 'ravikumar@okaxis' },
+  ],
   // ...but names that merely contain DIV are untouched.
   [
     'NEFT CR-SBIN0001234-DIVYA SHARMA-RENT',
