@@ -77,6 +77,9 @@ test.describe('reports', () => {
     await page.goto(`/?${q}`);
     await link('Income').click();
     await expect(page).toHaveURL(/\/transactions\?.*from=2031-03-01.*to=2031-03-31.*categoryIds=/);
+    await expect(
+      page.getByRole('button', { name: /^Showing Income · .* · March 2031/ }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: /Acme/ })).toHaveCount(1);
     await expect(page.getByRole('button', { name: /Landlord/ })).toHaveCount(0);
     // Sub-screens get a back button that returns to the dashboard.

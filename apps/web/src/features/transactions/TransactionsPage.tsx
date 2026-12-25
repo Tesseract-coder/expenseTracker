@@ -27,6 +27,7 @@ import { SelectionBar } from '@/features/categorize/SelectionBar';
 import { groupByDay } from './groupByDay';
 import { TransactionRow } from './TransactionRow';
 import { useTransactionSheet } from './TransactionSheet';
+import { filterSummary } from './filterSummary';
 import { splitIds, useTxnFilters } from './useTxnFilters';
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -95,10 +96,16 @@ export function TransactionsPage() {
   const reviewCount = useReviewCount();
   const confirm = useConfirmTransactions();
   const { byId: categoriesById } = useCategoryMap();
+  const tagList = useTags();
   const accountsById = useMemo(
     () => new Map((accounts.data ?? []).map((a) => [a.id, a])),
     [accounts.data],
   );
+  const summary = filterSummary(filters, {
+    category: (id) => categoriesById.get(id)?.name ?? 'Category',
+    account: (id) => accountsById.get(id)?.name,
+    tag: (id) => tagList.data?.find((t) => t.id === id)?.name,
+  });
   const rows = useMemo(() => list.data?.pages.flatMap((p) => p.transactions) ?? [], [list.data]);
   const days = useMemo(() => groupByDay(rows), [rows]);
 
@@ -175,6 +182,18 @@ export function TransactionsPage() {
           <Download aria-hidden className="size-4" /> Export
         </Chip>
       </div>
+
+      {summary && (
+        <button
+          type="button"
+          onClick={() => setFiltersOpen(true)}
+          aria-label={`Showing ${summary}. Edit filters`}
+          className="pressable animate-title-in flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg bg-muted px-3 text-left text-sm"
+        >
+          <span className="min-w-0 flex-1 truncate font-medium">{summary}</span>
+          <span className="shrink-0 text-xs font-medium text-primary">Edit</span>
+        </button>
+      )}
 
       {filters.status === 'needs_review' && rows.length > 0 && (
         <div className="flex flex-col gap-2 rounded-lg bg-accent p-3 text-sm text-accent-foreground">

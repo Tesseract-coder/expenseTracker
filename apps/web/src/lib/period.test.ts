@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bucketLabel, compactINR } from './format';
-import { periodLabel, resolvePeriod } from './period';
+import { periodLabel, rangeLabel, resolvePeriod } from './period';
 import { binner } from '@/components/charts/Heatmap';
 
 const sp = (q: string) => new URLSearchParams(q);
@@ -73,5 +73,24 @@ describe('heatmap binner', () => {
     expect(bin(10)).toBe(0);
     expect(bin(60)).toBe(5);
     expect(binner([])(5)).toBe(-1);
+  });
+});
+
+describe('rangeLabel', () => {
+  it.each([
+    ['2026-12-01', '2026-12-31', 'December 2026'],
+    ['2026-02-01', '2026-02-28', 'February 2026'],
+    ['2028-02-01', '2028-02-29', 'February 2028'],
+    ['2026-01-01', '2026-12-31', '2026'],
+    ['2026-04-01', '2027-03-31', 'FY 2026-27'],
+    ['2026-12-25', '2026-12-25', '25 Dec 2026'],
+    ['2026-12-01', '2026-12-15', '1 Dec – 15 Dec 2026'],
+    ['2026-11-15', '2027-01-10', '15 Nov 2026 – 10 Jan 2027'],
+    ['2026-12-02', '2026-12-31', '2 Dec – 31 Dec 2026'],
+    ['2026-12-01', undefined, 'From 1 Dec 2026'],
+    [undefined, '2026-12-31', 'Until 31 Dec 2026'],
+    [undefined, undefined, null],
+  ])('%s → %s is %s', (from, to, label) => {
+    expect(rangeLabel(from, to)).toBe(label);
   });
 });

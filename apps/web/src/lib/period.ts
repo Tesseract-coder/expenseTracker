@@ -45,6 +45,26 @@ export function periodLabel(kind: PeriodKind, range: DateRange, yearMode: YearMo
   }
 }
 
+/**
+ * A filter's date range in words: a whole month → "December 2026", a calendar year → "2026",
+ * an Indian FY → "FY 2026-27", one day → "25 Dec 2026", otherwise "1 Dec – 15 Dec 2026".
+ */
+export function rangeLabel(from?: string, to?: string): string | null {
+  if (from && to) {
+    if (from === to) return shortYear.format(asDate(from));
+    if (from.endsWith('-01') && addDays(addMonths(from, 1), -1) === to) {
+      return monthYear.format(asDate(from));
+    }
+    const y = Number(from.slice(0, 4));
+    if (from === `${y}-01-01` && to === `${y}-12-31`) return String(y);
+    if (from === `${y}-04-01` && to === `${y + 1}-03-31`) return fyLabel(y);
+    return periodLabel('custom', { from, to }, 'calendar');
+  }
+  if (from) return `From ${shortYear.format(asDate(from))}`;
+  if (to) return `Until ${shortYear.format(asDate(to))}`;
+  return null;
+}
+
 export interface Period {
   kind: PeriodKind;
   range: DateRange;

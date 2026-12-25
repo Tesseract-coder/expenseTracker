@@ -3,6 +3,7 @@
 ## Smoother navigation, tappable Home tiles, generic keywords (2026-12-25)
 
 - **Home:** the Income, Invested and Net savings tiles open the matching transactions for the selected period and accounts (Income/Invested by category group, Net savings = everything in the period).
+- **Filter label:** the transaction list says what it's showing ("Income · December 2026", "Investment · HDFC Bank Savings ••0500 · FY 2026-27"), built from the filters behind the Filters sheet (`filterSummary`, `rangeLabel`); tap it to edit them.
 - **Navigation:** every screen that isn't a bottom-nav tab has a Back button in the header (history back, or the parent screen when opened directly). Tabs opened from a Home drill-down show Back too.
 - **Motion (CSS only, no new dependency; off with reduced motion):** screens fade up on navigation, titles slide in, Home cards and transaction days rise in one after another, the active tab gets a pill, and tappable cards and the + button press in.
 - **Keywords (dictionary v2):** 79 generic shop words, e.g. food, chai/chaiwala, bakery and sweets → Restaurants & dining; mart, supermart, dairy, milk and provisions → Grocery; bus and travels → Bus; train, rail and railways → Train; flight, airlines and airways → Flight; cab and taxi → Cab/auto. Whole words only, so "business" or "martin" don't match. Existing uncategorized rows pick them up with Inbox → Auto-categorize.
